@@ -1,7 +1,6 @@
 from django.forms import ModelForm
 from django import forms
 from cms.models import Artigo,Recurso
-from kms.views import kms
 
 class ResourceChoiceField(forms.ModelChoiceField):
 
@@ -19,7 +18,7 @@ class ArticleForm(ModelForm):
         labels = {'title':'','sutian':'','creators': 'Autores','text': ''}
 
     def __init__(self, *args, **kwargs):
-        super(ModelForm, self).__init__(*args, **kwargs)
+        super().__init__(*args, **kwargs)
         self.fields['concept_to_add'].label = "Conceitos à adicionar"
         self.fields['title'].widget.attrs.update({'class' : 'title','placeholder' : 'Titulo'})
         self.fields['sutian'].widget.attrs.update({'class' : 'sutian','placeholder' : 'Sutian'})
@@ -35,7 +34,6 @@ class ArticleSearchForm(forms.Form):
     class Meta:
         model = Artigo
         fields = []
-
 
 
 

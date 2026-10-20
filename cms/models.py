@@ -1,23 +1,9 @@
 from django.db import models
 from django.urls import reverse
-from django import forms
-from django.contrib.postgres.fields import ArrayField
-from django.forms import SelectMultiple
-from django_mysql.models import ListTextField
-from django.core.files import File
-from django.db.models import Max,Count
-from django.utils.html import strip_tags
+from django.db import transaction
 
 from ckeditor.fields import RichTextField
-from newsroomFramework.settings import PROJECT_ROOT
-from cms.annotator import Annotator
-
-from datetime import datetime 
-
-import os
-import MySQLdb
-import ontospy 
-import bleach
+from cms.annotator import Annotator, load_ontology
 
 class Creator(models.Model):
     name = models.CharField(max_length=50)
@@ -39,8 +25,6 @@ class Artigo(models.Model):
     text = RichTextField(config_name='default', verbose_name=u'Matéria', default="")
     editoria = models.ManyToManyField(Editoria)
     creators = models.ManyToManyField(Creator)
-    concepts_to_annotate = set()
-
     a = Annotator()
 
     def __str__(self):
@@ -50,71 +34,86 @@ class Artigo(models.Model):
         return reverse('article-edit', args=[self.id])
 
     def get_last_publish(self):
-        last_publish_date = Publicado.objects.filter(artigo=self.id).aggregate(Max('data'))
-        return(Publicado.objects.filter(artigo=self.id).filter(data=last_publish_date['data__max']).get())
+        return Publicado.objects.filter(artigo=self).order_by("-data", "-pk").first()
     
     def get_last_publish_url(self):
-        return(self.get_last_publish().get_absolute_url())
+        last_publish = self.get_last_publish()
+        if last_publish is None:
+            raise Publicado.DoesNotExist(
+                f"Artigo {self.pk} ainda não possui publicação."
+            )
+        return last_publish.get_absolute_url()
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
-        try:
-            concepts_list = kwargs.pop('concepts')
+        concepts_list = kwargs.pop("concepts", None)
+        super().save(*args, **kwargs)
+        if concepts_list is not None and self.pk is not None:
             self.update_annotations_in_db(concepts_list)
-        except KeyError:
-            pass
-            
-        super(Artigo, self).save(*args, **kwargs)
 
+    @transaction.atomic
     def update_annotations_in_db(self,concepts_to_annotate_list):
+        target_ids = set(
+            Recurso.objects.filter(pk__in=concepts_to_annotate_list)
+            .values_list("pk", flat=True)
+        )
+        current_ids = set(
+            Tripla.objects.filter(artigo=self)
+            .values_list("objeto_id", flat=True)
+        )
 
-        article_obj = Artigo.objects.get(pk=self.id)
-        actual_concepts = Recurso.objects.filter(pk__in=Tripla.objects.filter(artigo=article_obj).values('objeto'))
+        Tripla.objects.filter(artigo=self, objeto_id__in=current_ids - target_ids).delete()
 
-        concepts_to_annotate_queryset = Recurso.objects.filter(pk__in=concepts_to_annotate_list)
-        triples_to_delete_queryset = Tripla.objects.filter(objeto__in=actual_concepts).filter(artigo=article_obj).exclude(pk__in=concepts_to_annotate_queryset)
-    
-        #Não se deleta todas de uma vez devido ao bug do erro 1093 do mysql
-        for i in triples_to_delete_queryset:
-            i.delete()
-
-        for i in concepts_to_annotate_queryset.exclude(pk__in=actual_concepts).values_list('uri',flat=True):
-            d = Tripla.objects.create(artigo=self,predicado=Recurso.objects.get(uri='<Property *http://purl.org/ao/hasTopic*>'),objeto=Recurso.objects.get(uri=i))
-            d.save()
+        missing_ids = target_ids - current_ids
+        if missing_ids:
+            predicate = Recurso.objects.get(uri="<Property *http://purl.org/ao/hasTopic*>")
+            Tripla.objects.bulk_create(
+                Tripla(artigo=self, predicado=predicate, objeto_id=resource_id)
+                for resource_id in missing_ids
+            )
 
     def annotate(self, *args, **kwargs):
-        
-        super(Artigo, self).save(*args, **kwargs)
-        f = open('../newsroomFramework/newsroomFramework/namespace.owl', 'w')
-        ns = File(f)
-        ns.write(Namespace.objects.get(pk=1).rdf)
-        ns.close()
-        onto = ontospy.Ontospy(os.path.join(PROJECT_ROOT, 'namespace.owl'))
-        ns.close()
-
+        self.save(*args, **kwargs)
+        onto = load_ontology()
         web_concepts = self.a.get_reifications(onto)
         concepts_dict = self.a.uri_to_text(self.a.zika_ontology_uri_to_text,web_concepts)
         reifications_to_annotate = [concepts_dict[' '.join(i)] for i in self.a.get_article_concepts(concepts_dict.keys(),self.text)]
-        self.concepts_to_annotate.clear()
-        self.a.add_related_concepts(reifications_to_annotate,self.concepts_to_annotate)
-        self.update_annotations_in_db(Recurso.objects.filter(uri__in=list(self.concepts_to_annotate)).values_list('pk',flat=True))
+        concepts_to_annotate = set()
+        self.a.add_related_concepts(reifications_to_annotate,concepts_to_annotate)
+        self.update_annotations_in_db(
+            Recurso.objects.filter(uri__in=[str(concept) for concept in concepts_to_annotate])
+            .values_list("pk", flat=True)
+        )
     
+    @transaction.atomic
     def publish(self, *args, **kwargs):
-        #pega html da página e faz um saneamento retiirando caracteres indesejados
-        html = kwargs.pop('html').replace('\n','').replace('\r','')
+        html = kwargs.pop("html").replace("\n", "").replace("\r", "")
+        last_publish = self.get_last_publish()
 
-        try:
-            last_publish = Publicado.objects.get(artigo=Artigo.objects.get(pk=self.id)).order_by('-data')[:1]
-            f = open('../newsroomFramework/newsroomFramework/base.rdf', 'w')
-            ns = File(f)
-            ns.write(last_publish.rdf_annotation)
-            ns.close()
-        except Exception as e:
-            print(e)
-        concepts_to_annotate_list = [x.split('*')[1] for x in Recurso.objects.filter(pk__in=Tripla.objects.filter(artigo=Artigo.objects.get(pk=self.id)).values('objeto')).values_list('uri',flat=True)]
-        self.a.update_graph(os.path.join(PROJECT_ROOT, str(self.id) + '.rdf'),self.get_absolute_url(),concepts_to_annotate_list,self.creators.all().values_list('name',flat=True)).serialize(format='xml',destination = os.path.join(PROJECT_ROOT, str(self.id) + '.rdf'))
-        
-        p = Publicado.objects.create(artigo = self,html = html ,rdf_annotation = open(os.path.join(PROJECT_ROOT, str(self.id) + '.rdf'),'r').read())
-        p.save() 
+        graph = None
+        if last_publish is not None:
+            from rdflib import Graph
+
+            graph = Graph().parse(data=last_publish.rdf_annotation, format="xml")
+
+        concept_uris = [
+            uri.split("*")[1] if "*" in uri else uri
+            for uri in Recurso.objects.filter(
+                pk__in=Tripla.objects.filter(artigo=self).values("objeto_id")
+            ).values_list("uri", flat=True)
+        ]
+        graph = self.a.update_graph(
+            None,
+            self.get_absolute_url(),
+            concept_uris,
+            self.creators.values_list("name", flat=True),
+            graph=graph,
+        )
+        return Publicado.objects.create(
+            artigo=self,
+            html=html,
+            rdf_annotation=graph.serialize(format="xml"),
+        )
 
 class Publicado(models.Model):
     artigo = models.ForeignKey(Artigo,on_delete=models.CASCADE)
@@ -138,4 +137,3 @@ class Tripla(models.Model):
     artigo = models.ForeignKey(Artigo,on_delete=models.CASCADE)
     predicado = models.ForeignKey(Recurso,on_delete=models.CASCADE,related_name='predicado')
     objeto = models.ForeignKey(Recurso,on_delete=models.CASCADE,related_name='objeto')
-

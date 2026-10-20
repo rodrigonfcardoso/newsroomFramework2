@@ -11,27 +11,30 @@
 ### Instale o pip
   > sudo apt-get install python3-pip
 
-### Depois instale o virtualenv usando pip3
-  > sudo pip3 install virtualenv
-
 ### Configure o ambiente virtual
-  > virtualenv –p /usr/bin/python3 virtualenv
+  > python3 -m venv .venv
 
 ### Ative o ambiente virtual
-  > source virtualenv/bin/activate
+  > source .venv/bin/activate
   
+No Windows PowerShell, ative-o com:
+  > .\.venv\Scripts\Activate.ps1
+
 ### Instale os requerimentos utilizando o pip
-  > pip install -r python_requirements.txt
+  > python -m pip install -r python_requirements.txt
 
-### Configure o banco de dados
-  * > mysql -u root -p
-  * > CREATE USER ’seu_usuario’@’localhost’ IDENTIFIED BY ’sua_senha’;
-  * > GRANT ALL PRIVILEGES ON *.* TO ’seu_usuario’@’localhost’ WITH GRANT OPTION;
-  * > CREATE DATABASE cms CHARSET utf8;
-  * > Em settings.py modifique as entradas USERNAME e PASSWORD do dicionário DATABASES para o usuário e senha escolhidos ,respectivamente.
-
-### Faça as migrações pendentes
+### Crie o banco SQLite e carregue as ontologias
   > python manage.py migrate
+
+O comando cria/atualiza `db.sqlite3` e carrega as ontologias locais nas tabelas
+do CMS. Para executar a aplicação localmente, nenhuma configuração adicional é
+necessária.
+
+### Configuração de produção
+Defina `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY` com uma chave nova e secreta,
+e `DJANGO_ALLOWED_HOSTS` com os domínios permitidos. Configure HTTPS no
+servidor/proxy. Só depois de confirmar HTTPS, habilite
+`DJANGO_SECURE_SSL_REDIRECT=true` e defina `DJANGO_SECURE_HSTS_SECONDS`.
 
 
 ## Como executar o ambiente

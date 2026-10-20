@@ -1,4 +1,4 @@
-{% load staticfiles %}
+{% load static %}
 <head>
     <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
     <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
@@ -7,6 +7,9 @@
 <form action="" method="get" novalidate>
     {% csrf_token %}
     {{ form }}
+{% if search_error %}
+<p class="search-error">{{ search_error }}</p>
+{% endif %}
 <h1>Artigos</h1>
 <ul>
 <input class="searchfield" id="searchbox" name="t" type="text" value="{{ request.GET.t }}" placeholder="Títulos..."/>

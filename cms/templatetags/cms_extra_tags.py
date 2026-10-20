@@ -7,4 +7,7 @@ register = template.Library()
 @stringfilter
 def uri_cleaned_url_zika_onto(value): 
 
-    return value.split('*')[1]
+    parts = value.split("*", 2)
+    if len(parts) == 3:
+        return parts[1].strip()
+    return value.strip().strip("<>")

@@ -1,32 +1,64 @@
+from html import escape, unescape
+import re
+
 from django.shortcuts import get_object_or_404, render
-from django.http import Http404, HttpResponse, HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
 from django.template.loader import render_to_string
-from django.views.generic.edit import CreateView,UpdateView,DeleteView
+from django.views.generic.edit import CreateView, UpdateView, DeleteView
 from django.urls import reverse
 from django.views.generic.list import ListView
-from django.utils import timezone
-from django.db.models import Count,Q,F,Case,When
-
-from cms.forms import ArticleForm,ArticleSearchForm
-from cms.models import Artigo,Recurso,Tripla,Namespace,Publicado,Editoria,Creator
+from django.db import transaction
+from cms.forms import ArticleForm
+from cms.make_set import SearchSyntaxError, make_set
+from cms.models import Artigo, Recurso, Tripla, Publicado, Editoria, Creator
 from cms.annotator import Annotator
-from newsroomFramework.settings import PROJECT_ROOT
+from cms.annotator import load_ontology
 
-import datetime
-import re
-import rdflib as rdf
-import ontospy
-import os
-        
+
+_LEGACY_RESOURCE_HREF = re.compile(r"href=&lt;[^*&]+ \*([^*]+)\*&gt;")
+_ANCHOR_HREF = re.compile(r'(<a\b[^>]*\bhref=["\'])(.*?)(["\'][^>]*>)', re.IGNORECASE)
+
+
+def _repair_legacy_resource_links(html):
+    return _LEGACY_RESOURCE_HREF.sub(
+        lambda match: f'href="{escape(match.group(1), quote=True)}"',
+        html,
+    )
+
+
+def _normalize_resource_uri(uri):
+    parts = uri.split("*", 2)
+    if len(parts) == 3:
+        return parts[1].strip()
+    return uri.strip().strip("<>")
+
+
+def _link_concepts_to_publication_rdf(html, concept_uris, rdf_url):
+    concept_uris = {_normalize_resource_uri(uri) for uri in concept_uris}
+    html = _repair_legacy_resource_links(html)
+    escaped_rdf_url = escape(rdf_url, quote=True)
+
+    def replace_href(match):
+        href = match.group(2)
+        if _normalize_resource_uri(unescape(href)) in concept_uris:
+            return f"{match.group(1)}{escaped_rdf_url}{match.group(3)}"
+        return match.group(0)
+
+    return _ANCHOR_HREF.sub(replace_href, html)
+
+
 class ArticleCreateView(CreateView):
     model = Artigo
     form_class = ArticleForm
     template_name = 'cms/article_form.html'
+
+    @transaction.atomic
     def form_valid(self, form):
         self.object = form.save(commit=False)
 
         if self.request.POST.get("annotate"):
-            self.object.annotate() 
+            self.object.annotate()
+            form.save_m2m()
         else:
             self.object.save()
             form.save_m2m()
@@ -41,65 +73,78 @@ class ArticleUpdateView(UpdateView):
     template_name = 'cms/article_form.html'
 
     def get_related_articles(self):
-              
-        article_concepts = Recurso.objects.filter(pk__in=Tripla.objects.filter(artigo=Artigo.objects.get(pk=self.kwargs['pk'])).values('objeto'))
-        #********************************************************************************************************************
-        #Primeira opção
-        '''
-        published_related = Artigo.objects.filter(pk__in=Tripla.objects.filter(objeto__in=article_concepts)\
-                            .values('artigo')).filter(pk__in=Publicado.objects.all().values('artigo')).exclude(pk=self.kwargs['pk'])\
-                            .annotate(qt_related=Count('tripla__pk',filter=Q(tripla__objeto__in=article_concepts))).order_by('-qt_related')
-        return(published_related)'''
+        article = self.object
+        article_concepts = set(
+            Tripla.objects.filter(artigo=article)
+            .values_list("objeto__uri", flat=True)
+        )
+        if not article_concepts:
+            return []
 
-        #********************************************************************************************************************
-        #segunda opção
-        a = Annotator()
-        onto = ontospy.Ontospy(os.path.join(PROJECT_ROOT, 'namespace.owl'))
-        # Não se pode usar uma função python em uma agregação (como no codigo comentado a seguir) e não consegui criar minha própria 
-        # função de agragação para uma função que não tenha correspondência no sql do banco e portanto resolvo o problema com dois loops
-        # como segue(nada eficiente)
-        '''published_related = Artigo.objects.filter(pk__in=Tripla.objects.filter(objeto__in=article_concepts)\
-                            .values('artigo')).filter(pk__in=Publicado.objects.all().values('artigo')).exclude(pk=self.kwargs['pk'])\
-                            .annotate(qt_bro=self.get_brothers_aggregation(F('pk'),self.kwargs['pk'])).order_by('qt_bro')'''
+        articles = list(
+            Artigo.objects.filter(
+                pk__in=Publicado.objects.values_list("artigo_id", flat=True)
+            )
+            .exclude(pk=article.pk)
+            .distinct()
+        )
+        if not articles:
+            return []
 
-        annotated_published = Artigo.objects.filter(pk__in=Tripla.objects.all().values('artigo')).filter(pk__in=Publicado.objects.all().values('artigo')).exclude(pk=self.kwargs['pk'])
+        article_ids = [candidate.pk for candidate in articles]
+        concepts_by_article = {article_id: set() for article_id in article_ids}
+        for article_id, uri in Tripla.objects.filter(
+            artigo_id__in=article_ids
+        ).values_list("artigo_id", "objeto__uri"):
+            concepts_by_article[article_id].add(uri)
 
-        ordered_related_list = list()
-        set_a = article_concepts.values_list('uri',flat=True)
-        
-        for i in annotated_published:
-            set_b = Recurso.objects.filter(pk__in=Tripla.objects.filter(artigo=i).values('objeto')).values_list('uri',flat=True)
-        
-            ordered_related_list.append((i,a.get_number_of_brothers(set_a,set_b,onto)))
-
-        ordered_related_list = sorted(ordered_related_list, key=lambda x: x[1], reverse=True)
-        
-        pk_list = [x[0].id for x in ordered_related_list]
-
-        preserved = Case(*[When(pk=pk, then=pos) for pos, pk in enumerate(pk_list)]) # Fucking elegant!
-        published_related = Artigo.objects.filter(pk__in=pk_list).order_by(preserved)
-
-        return(published_related)
+        ontology = load_ontology()
+        ontology_nodes = {str(entity): entity for entity in ontology.all_classes}
+        ranked_articles = [
+            (
+                Annotator.get_number_of_brothers(
+                    article_concepts,
+                    concepts_by_article[candidate.pk],
+                    ontology_nodes,
+                ),
+                candidate,
+            )
+            for candidate in articles
+        ]
+        ranked_articles.sort(key=lambda item: (-item[0], item[1].pk))
+        return [candidate for _, candidate in ranked_articles]
 
     def get_context_data(self, **kwargs):
 
+        article = self.object
         return dict(
-            super(ArticleUpdateView, self).get_context_data(**kwargs),
+            super().get_context_data(**kwargs),
             related_articles=self.get_related_articles()[:5],
-            related_concepts=Recurso.objects.filter(pk__in=Tripla.objects.filter(artigo=self.kwargs['pk']).values('objeto')),
-            editor=Artigo.objects.get(pk=self.kwargs['pk']).editoria.all(),
-            autors=Artigo.objects.get(pk=self.kwargs['pk']).creators.all()
+            related_concepts=Recurso.objects.filter(
+                pk__in=Tripla.objects.filter(artigo=article).values("objeto_id")
+            ).distinct(),
+            editor=article.editoria.all(),
+            autors=article.creators.all(),
         )
 
+    @transaction.atomic
     def form_valid(self, form):
         self.object = form.save(commit=False)
 
         if self.request.POST.get("annotate"):
             self.object.annotate()
-        elif(self.request.POST.get("add_concept")):
+            form.save_m2m()
+        elif self.request.POST.get("add_concept"):
             self.object.save(concepts=(self.request.POST.getlist('concepts') + [form.cleaned_data['concept_to_add'].pk]))
-        elif(self.request.POST.get("publish")):
-            self.object.publish(html=render_to_string(template_name='cms/published.html',context=self.get_context_data()))
+            form.save_m2m()
+        elif self.request.POST.get("publish"):
+            self.object.save(concepts=self.request.POST.getlist("concepts"))
+            form.save_m2m()
+            html = render_to_string(
+                template_name="cms/published.html",
+                context=self.get_context_data(),
+            )
+            self.object.publish(html=html)
         else:
             self.object.save(concepts=(self.request.POST.getlist('concepts')))
             form.save_m2m()
@@ -111,9 +156,10 @@ class ArticleUpdateView(UpdateView):
 
 class ArticleDeleteView(DeleteView):
     model = Artigo
+    template_name = "cms/post_comfirm_delete.html"
 
     def get_success_url(self):
-        return reverse('post-index')  # Or whatever you need
+        return reverse("article-list")
 
     def dispatch(self, request, *args, **kwargs):
         return super(ArticleDeleteView, self).dispatch(request, *args, **kwargs)
@@ -130,129 +176,12 @@ class ArticleListView(ListView):
 class ArticleSearchView(ListView):
 
     template_name = 'cms/artigo_publish_search.html'
-    
-    @staticmethod
-    def infix_to_posfix(exp,**oprtrs):
 
-        stack = list()
-        out = list()
-        oprtrs_keys = oprtrs.keys()
-        for o in exp:
-            if o in oprtrs_keys:
-                if stack:
-                    op = stack.pop(0)
-                    while op != '(' and oprtrs[op] >= oprtrs[o] and stack:                    
-                        out.append(op)
-                        op = stack.pop(0)
-                stack.insert(0,o)
-            elif o == '(':
-                stack.insert(0,o)
-            elif o == ')':
-                op = stack.pop(0)
-                while op != '(' and stack:
-                    out.append(op)
-                    op = stack.pop(0)
-                out.append(op)
-            else:
-                out.append(o)
-        while stack:
-            op = stack.pop(0)
-            out.append(op)
-        return(out)
-    @staticmethod
-    def process_posfix(exp,oprtrs_keys):
-        stack = list()
-        for o in exp:
-            if o not in oprtrs_keys:
-                stack.insert(0,o)
-            else:
-                lo = stack.pop(0)
-                ro = stack.pop(0)
-                if o == '&':
-                    result = lo & ro
-                elif o == '|':
-                    result = lo | ro
-                else:
-                    print("Operador desconhecido")
-                    return(queryset)
-
-                stack.insert(0,result)
-        
-        return(stack.pop(0))
-
-    @staticmethod
-    def split_expression(expression,operators):
-        word = ''
-        splited = list()
-        for i in expression:
-            if i in operators:
-                if word != '':
-                    splited.append(word)
-                    word = ''
-                splited.append(i)
-            elif i == ' ':
-                if word != '':
-                    splited.append(word)
-                word = ''
-            else:
-                word += i
-        if word != '':
-            splited.append(word)
-
-        return(splited)
-                
-        
-    def make_set(self,field_dict,queryset,q_filter,acumulator):
-        oprtrs= {'&':1,'|':0}
-        acc = Artigo.objects.none()
-        for field_type, field in field_dict.items():
-            if field:
-                quoteds = re.findall(r'"[^"]*"', field)
-                if quoteds:
-                    splited = list()
-                    field_pos = 0          
-                    for s in quoteds:
-                        quo_pos = field.find(s)
-                        splited.extend(field[field_pos:quo_pos].split(' '))
-                        splited.extend(s[1:-1])
-                        field_pos = quo_pos + len(s)
-                    splited.extend(field[field_pos:].split(' '))
-                else:
-                    splited = self.split_expression(field,['|','&','(',')'])
-                operators_dict = { i:x for i,x in enumerate(splited) if x == '&' or x == '|' or x == '(' or x == ')' }
-                operators_dict_keys = list(operators_dict.keys())
-
-                if operators_dict_keys:
-                    query_position = operator_keys_pos = 0
-                    dict_lenght = len(operators_dict_keys)
-                    expression = list()
-
-                    while operator_keys_pos < dict_lenght:
-                        operator_position = operators_dict_keys[operator_keys_pos] 
-                        if ''.join(splited[query_position:operator_position]) != '' :
-                            q_args = {'{0}__{1}'.format(field_type, q_filter):''.join(splited[query_position:operator_position])}
-                            expression.append(queryset.filter(**q_args))
-                        expression.append(operators_dict[operator_position]) 
-
-                        query_position = operator_position + 1
-                        operator_keys_pos += 1
-                    #print(expression)
-                    if ''.join(splited[query_position:]) != '' :
-                        q_args = {'{0}__{1}'.format(field_type, q_filter):''.join(splited[query_position:])}
-                        expression.append(queryset.filter(**q_args))
-                    #print(expression)
-                    #print(self.process_posfix(self.infix_to_posfix(expression,**oprtrs),list(oprtrs.keys())))
-                    acumulator = acumulator | self.process_posfix(self.infix_to_posfix(expression,**oprtrs),list(oprtrs.keys()))
-                else:
-                    q_args = {'{0}__{1}'.format(field_type, q_filter):''.join(splited)}
-                    acumulator = queryset.filter(**q_args) | acumulator
-        return(acumulator)
-                
     def get_context_data(self, **kwargs):
 
         context = super().get_context_data(**kwargs)
-        context['artigos'] = self.get_queryset()
-
+        context["artigos"] = context.get("object_list", [])
+        context["search_error"] = getattr(self, "search_error", "")
         return context
 
     def get_queryset(self):
@@ -265,43 +194,75 @@ class ArticleSearchView(ListView):
         field_dict['topico'] = self.request.GET.get('e')
         field_dict['name'] = self.request.GET.get('a')
 
-        published_articles = Artigo.objects.filter(pk__in=Publicado.objects.all().values('artigo')).order_by('pk')
+        published_articles = Artigo.objects.filter(
+            pk__in=Publicado.objects.values_list("artigo_id", flat=True)
+        ).order_by("pk")
 
-        if [f for f in field_dict.values() if f != '' and f != None]:
+        if not any(field_dict.values()):
+            return published_articles
 
-            q_article = Artigo.objects.none()
+        q_article = Artigo.objects.none()
+        try:
+            if field_dict["title"] or field_dict["sutian"]:
+                q_article |= make_set(
+                    {key: field_dict[key] for key in ("title", "sutian")},
+                    published_articles,
+                    "icontains",
+                )
 
-            if field_dict['title'] or field_dict['sutian']:
-                q_article = self.make_set({k:field_dict[k] for k in('title','sutian')},published_articles,'icontains',Artigo.objects.none())
+            if field_dict["valor"] or field_dict["uri"]:
+                q_recurso = make_set(
+                    {key: field_dict[key] for key in ("valor", "uri")},
+                    Recurso.objects.all(),
+                    "icontains",
+                )
+                q_article |= published_articles.filter(
+                    pk__in=Tripla.objects.filter(objeto__in=q_recurso)
+                    .values_list("artigo_id", flat=True)
+                )
 
-            if field_dict['valor']:
-                q_recurso = self.make_set({k:field_dict[k] for k in('valor','uri')},Recurso.objects.all(),'icontains',Recurso.objects.none())
-                q_article = q_article | published_articles.filter(pk__in=Tripla.objects.filter(objeto__in=q_recurso).values('artigo'))
+            if field_dict["topico"]:
+                q_editorias = make_set(
+                    {"topico": field_dict["topico"]},
+                    Editoria.objects.all(),
+                    "icontains",
+                )
+                q_article |= published_articles.filter(editoria__in=q_editorias)
 
-            if field_dict['topico']:
-                q_editorias = self.make_set({'topico': field_dict['topico']},Editoria.objects.all(),'icontains',Editoria.objects.none())
-                q_article = q_article | published_articles.filter(editoria__in=q_editorias)
-                
-            if field_dict['name']:
-                q_creators = self.make_set({'name': field_dict['name']},Creator.objects.all(),'icontains',Creator.objects.none())
-                q_article = q_article | published_articles.filter(creators__in=q_creators)
+            if field_dict["name"]:
+                q_creators = make_set(
+                    {"name": field_dict["name"]},
+                    Creator.objects.all(),
+                    "icontains",
+                )
+                q_article |= published_articles.filter(creators__in=q_creators)
+        except SearchSyntaxError as error:
+            self.search_error = str(error)
+            return Artigo.objects.none()
 
-            return(q_article)
-
-        return published_articles
+        return q_article.distinct()
         
 def PublishedArticle(request,**kwargs):
 
-    published = Publicado.objects.filter(pk=kwargs['pk']).values('html')
-    context = {'published': published}
+    published = get_object_or_404(Publicado, pk=kwargs["pk"])
+    concept_uris = Tripla.objects.filter(
+        artigo=published.artigo
+    ).values_list("objeto__uri", flat=True)
+    context = {
+        "published": _link_concepts_to_publication_rdf(
+            published.html,
+            concept_uris,
+            reverse("article-rdf", args=[published.pk]),
+        )
+    }
 
     return render(request, 'cms/only_render.html', context)
 
 def PublishedRdf(request,**kwargs):
 
-    published = Publicado.objects.filter(pk=kwargs['pk']).values('rdf_annotation')
-    response = HttpResponse(published[0]['rdf_annotation'], content_type="application/rdf+xml")
-    response['Content-Disposition'] = 'inline ; filename=' + 'article.rdf'
+    published = get_object_or_404(Publicado, pk=kwargs["pk"])
+    response = HttpResponse(published.rdf_annotation, content_type="application/rdf+xml")
+    response["Content-Disposition"] = 'inline; filename="article.rdf"'
     return response
 
 def Menu(request,**kwargs):
@@ -314,5 +275,3 @@ def Menu(request,**kwargs):
         return HttpResponseRedirect(reverse('article-add'))
     
     return render(request, 'cms/menu.html')
-
-

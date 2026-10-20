@@ -1,8 +1,1 @@
-django
-django-ckeditor
-rdflib
-mysql-python
-mysqlclient
-ontospy
-nltk
-
+-r ../python_requirements.txt

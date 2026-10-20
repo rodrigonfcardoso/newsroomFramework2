@@ -1,4 +1,4 @@
-{% load staticfiles %}
+{% load static %}
 {% load cms_extra_tags %}
 <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
 <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
@@ -16,7 +16,7 @@
     <ul>
         {% for recurso in related_concepts %}
             <li>
-               <input type="checkbox" name="concepts" value={{ recurso.pk }} id="concept" checked="checked"> <a href={{ recurso.uri }}>{{ recurso.uri|uri_cleaned_url_zika_onto }}</a> - {{ recurso.valor  }}
+               <input type="checkbox" name="concepts" value="{{ recurso.pk }}" id="concept" checked="checked"> <a href="{{ recurso.uri|uri_cleaned_url_zika_onto }}">{{ recurso.uri|uri_cleaned_url_zika_onto }}</a> - {{ recurso.valor  }}
             </li>
             {% empty %}
             <li>Nenhuma anotação</li>
@@ -26,7 +26,7 @@
     <ul>
         {% for article in related_articles %}
             <li>
-                <a href={{ article.get_last_publish_url }}>{{ article.title }}</a> - {{ article.sutian }}
+                <a href="{{ article.get_last_publish_url }}">{{ article.title }}</a> - {{ article.sutian }}
             </li>
             {% empty %}
             <li>Nenhum artigo relacionado</li>

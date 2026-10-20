@@ -12,6 +12,8 @@ https://docs.djangoproject.com/en/1.11/ref/settings/
 
 import os
 
+from django.core.exceptions import ImproperlyConfigured
+
 PROJECT_ROOT = os.path.abspath(os.path.dirname(__file__))
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
@@ -21,13 +23,25 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/1.11/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'tct4*o)1)w8=a!c972w%7t5r2r&-5axx_tjl@90ge#ye92@@%5'
+DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes", "on"}
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "Defina DJANGO_SECRET_KEY para executar com DJANGO_DEBUG desativado."
+        )
+    SECRET_KEY = "django-insecure-local-development-only-key"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"
+    ).split(",")
+    if host.strip()
+]
+
+DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
 
 # Application definition
@@ -80,17 +94,10 @@ WSGI_APPLICATION = 'newsroomFramework.wsgi.application'
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'cms',
-        'USERNAME': 'vitor',
-        'PASSWORD': 'Bi51.b12',
-        'PORT': '3306',
-        'HOST': 'localhost',
-        #'OPTIONS': {'read_default_file': 'my.cnf',},
-        #'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
     }
 }
-
 
 # Password validation
 # https://docs.djangoproject.com/en/1.11/ref/settings/#auth-password-validators
@@ -128,14 +135,20 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/1.11/howto/static-files/
 
-STATIC_ROOT = "/home/edison/newsroomFramework/static/css"
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
 
 STATIC_URL = '/static/'
 
 STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static'),
-    'static',
 ]
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_SSL_REDIRECT = os.environ.get(
+    "DJANGO_SECURE_SSL_REDIRECT", "false"
+).lower() in {"1", "true", "yes", "on"}
+SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0"))
 
 CKEDITOR_CONFIGS = {
     'default': {
@@ -149,3 +162,10 @@ CKEDITOR_CONFIGS = {
         'width': 800,
     }
 }
+
+'''Silencia o aviso de que a biblioteca
+   django-ckeditor' utiliza a versão 4 do CKEditor 
+   (que chegou ao fim do suporte pelo fabricante), 
+   mas para um protótipo acadêmico ela atende perfeitamente 
+   e não causa nenhum impacto funcional no seu sistema.'''
+SILENCED_SYSTEM_CHECKS = ['ckeditor.W001']
