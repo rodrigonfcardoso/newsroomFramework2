@@ -1,17 +1,62 @@
 {% load static %}
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
+<!DOCTYPE html>
+<html lang="pt-br">
 <head>
-    <link rel="stylesheet" href="{% static 'css/menu.css' %}"> 
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>Início | Newsroom CMS</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
 </head>
-<form action="" method="post" novalidate>
-    {% csrf_token %}
-    <body>
-        
-        <input type="submit" name ="artigos_lists"value="Lista de artigos" id="id_article_list"/>
-        <input type="submit" name ="publish_search" value="Artigos Publicados" id="id_published_articles" />
-        <input type="submit" name ="new_article" value="Novo Artigo" id="id_new_article" />
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <section class="menu-hero surface-card">
+            <span class="eyebrow">Seu espaço editorial</span>
+            <h1>Boas histórias começam com uma boa organização.</h1>
+            <p>Crie, organize e encontre artigos em um só lugar. Escolha por onde quer começar.</p>
+            <a class="button" href="{% url 'article-add' %}">Escrever um artigo <span aria-hidden="true">→</span></a>
+        </section>
 
-    </body>
-</form>
+        <div class="menu-layout">
+            <section aria-label="Atalhos editoriais">
+                <div class="action-grid">
+                    <a class="action-card" href="{% url 'article-add' %}">
+                        <span class="action-icon" aria-hidden="true">＋</span>
+                        <strong>Novo artigo</strong>
+                        <span>Comece uma nova história.</span>
+                    </a>
+                    <a class="action-card" href="{% url 'article-list' %}">
+                        <span class="action-icon" aria-hidden="true">▤</span>
+                        <strong>Todos os artigos</strong>
+                        <span>Consulte e edite seus rascunhos.</span>
+                    </a>
+                    <a class="action-card" href="{% url 'article-search' %}">
+                        <span class="action-icon" aria-hidden="true">⌕</span>
+                        <strong>Artigos publicados</strong>
+                        <span>Encontre conteúdos já publicados.</span>
+                    </a>
+                    <a class="action-card" href="/kms/">
+                        <span class="action-icon" aria-hidden="true">◎</span>
+                        <strong>Base de conhecimento</strong>
+                        <span>Explore os dados da ontologia.</span>
+                    </a>
+                </div>
+            </section>
 
+            <aside class="editorial-card surface-card">
+                <h2>Explore por editoria</h2>
+                <p>Escolha um tema para encontrar artigos publicados relacionados.</p>
+                <ul class="topic-list">
+                    {% for topico in lista_editorias %}
+                        <li><a href="{% url 'article-search' %}?e={{ topico.topico|urlencode }}">{{ topico.topico }}</a></li>
+                    {% empty %}
+                        <li class="empty-note">Nenhuma editoria cadastrada ainda.</li>
+                    {% endfor %}
+                </ul>
+            </aside>
+        </div>
+    </main>
+    <footer class="site-footer">Universidade de Brasília · Departamento de Ciência da Computação</footer>
+</body>
+</html>

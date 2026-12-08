@@ -1,47 +1,57 @@
 {% load static %}
 {% load cms_extra_tags %}
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
+<!DOCTYPE html>
+<html lang="pt-br">
 <head>
-    <link rel="stylesheet" href="{% static 'css/article_form.css' %}"> 
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ object.title|default:"Artigo publicado" }} | Newsroom</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
 </head>
-<form action="" method="post" novalidate>
-    {% csrf_token %}
-    {{ form.title }}
-    {{ form.sutian }}
-    {{ form.text }}
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <div class="reader-layout">
+            <article class="reader-article surface-card">
+                <span class="eyebrow">Artigo publicado</span>
+                <h1>{{ object.title }}</h1>
+                {% if object.sutian %}<p class="reader-subtitle">{{ object.sutian }}</p>{% endif %}
+                <div class="reader-meta">
+                    {% for ed in editor %}<span class="topic-chip">{{ ed }}</span>{% endfor %}
+                    {% for creator in autors %}<span class="topic-chip">{{ creator }}</span>{% endfor %}
+                </div>
+                <div class="reader-body">{{ object.text|safe }}</div>
+            </article>
 
-    
-    <ul>
-        <p>Editorias:</p>
-        {% for ed in editor %}
-            <li>{{ ed }}</li>
-        {% endfor %}
-    </ul>
-    <ul>
-        <p>Autores:</p>
-        {% for creator in autors %}
-            <li>{{ creator }}</li>
-        {% endfor %}
-    </ul> 
-    <h1>Conceitos presentes no texto</h1>
-    <ul>
-        {% for recurso in related_concepts %}
-            <li>
-                <a href="{{ recurso.uri|uri_cleaned_url_zika_onto }}">{{ recurso.uri|uri_cleaned_url_zika_onto }}</a> - {{ recurso.valor  }}
-            </li>
-            {% empty %}
-            <li>Nenhuma anotação</li>
-        {% endfor %}
-    </ul>
-    <h1>Artigos Relacionados</h1>
-    <ul>
-        {% for article in related_articles %}
-            <li>
-                <a href="{{ article.get_last_publish_url }}">{{ article.title }}</a> - {{ article.sutian }}
-            </li>
-            {% empty %}
-            <li>Nenhum artigo relacionado</li>
-        {% endfor %}
-    </ul>
-</form>
+            <aside class="reader-sidebar">
+                <section class="editorial-card surface-card">
+                    <h2>Conceitos do artigo</h2>
+                    <p>Temas relacionados identificados neste conteúdo.</p>
+                    <ul class="topic-list">
+                        {% for recurso in related_concepts %}
+                            <li><a href="{{ recurso.uri|uri_cleaned_url_zika_onto }}">{{ recurso.valor }}</a></li>
+                        {% empty %}
+                            <li class="empty-note">Nenhum conceito associado.</li>
+                        {% endfor %}
+                    </ul>
+                </section>
+
+                {% if related_articles %}
+                    <section class="editorial-card surface-card">
+                        <h2>Continue lendo</h2>
+                        <ul class="related-list">
+                            {% for article in related_articles %}
+                                <li>
+                                    <a href="{{ article.get_last_publish_url }}">{{ article.title }}</a>
+                                    <p>{{ article.sutian }}</p>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </section>
+                {% endif %}
+            </aside>
+        </div>
+    </main>
+    <footer class="site-footer">Newsroom CMS · Universidade de Brasília</footer>
+</body>
+</html>

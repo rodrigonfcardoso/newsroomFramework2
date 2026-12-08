@@ -1,6 +1,6 @@
 from django.forms import ModelForm
 from django import forms
-from cms.models import Artigo,Recurso
+from cms.models import Artigo, Recurso, Tripla
 
 class ResourceChoiceField(forms.ModelChoiceField):
 
@@ -10,7 +10,11 @@ class ResourceChoiceField(forms.ModelChoiceField):
 
 class ArticleForm(ModelForm):
 
-    concept_to_add = ResourceChoiceField(queryset=Recurso.objects.all(),empty_label=None)
+    concept_to_add = ResourceChoiceField(
+        queryset=Recurso.objects.none(),
+        empty_label="Selecione um conceito",
+        required=False,
+    )
 
     class Meta:
         model = Artigo
@@ -19,6 +23,13 @@ class ArticleForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        concepts = Recurso.objects.filter(uri__startswith="<Class *")
+        if self.instance.pk:
+            existing_concepts = Tripla.objects.filter(
+                artigo=self.instance
+            ).values_list("objeto_id", flat=True)
+            concepts = concepts.exclude(pk__in=existing_concepts)
+        self.fields["concept_to_add"].queryset = concepts
         self.fields['concept_to_add'].label = "Conceitos à adicionar"
         self.fields['title'].widget.attrs.update({'class' : 'title','placeholder' : 'Titulo'})
         self.fields['sutian'].widget.attrs.update({'class' : 'sutian','placeholder' : 'Sutian'})
@@ -26,6 +37,10 @@ class ArticleForm(ModelForm):
         self.fields['text'].widget.attrs.update({'class' : 'text','placeholder' : 'Texto'})
         self.fields['editoria'].widget.attrs.update({'class' : 'editoria','placeholder' : 'Texto'})
         self.fields['concept_to_add'].widget.attrs.update({'class' : 'concept_to_add'})
+
+    def clean_concept_to_add(self):
+        concept = self.cleaned_data["concept_to_add"]
+        return concept
 
 class ArticleSearchForm(forms.Form):
 

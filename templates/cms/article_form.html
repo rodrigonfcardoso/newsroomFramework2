@@ -1,35 +1,507 @@
 {% load static %}
 {% load cms_extra_tags %}
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
+<!DOCTYPE html>
+<html lang="pt-br">
 <head>
-    <link rel="stylesheet" href="{% static 'css/article_form.css' %}"> 
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>{% if object %}Editar artigo{% else %}Novo artigo{% endif %} | Newsroom CMS</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
 </head>
-<form action="" method="post" novalidate>
-    {% csrf_token %}
-    {{ form }}
-    <input type="submit" name ="add_concept" value="Adicionar conceito" id="id_add_concept_btn" />
-    <input type="submit" value="Salvar" id="id_save_btn"/>
-    <input type="submit" name ="annotate" value="Anotar" />
-    <input type="submit" name ="publish" value="Publicar" id="id_publish_btn" />        
-    <h1>Conceitos presentes no texto</h1>
-    <ul>
-        {% for recurso in related_concepts %}
-            <li>
-               <input type="checkbox" name="concepts" value="{{ recurso.pk }}" id="concept" checked="checked"> <a href="{{ recurso.uri|uri_cleaned_url_zika_onto }}">{{ recurso.uri|uri_cleaned_url_zika_onto }}</a> - {{ recurso.valor  }}
-            </li>
-            {% empty %}
-            <li>Nenhuma anotação</li>
-        {% endfor %}
-    </ul>
-    <h1>Artigos Relacionados</h1>
-    <ul>
-        {% for article in related_articles %}
-            <li>
-                <a href="{{ article.get_last_publish_url }}">{{ article.title }}</a> - {{ article.sutian }}
-            </li>
-            {% empty %}
-            <li>Nenhum artigo relacionado</li>
-        {% endfor %}
-    </ul>
-</form>
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <header class="page-heading">
+            <span class="eyebrow">Espaço editorial</span>
+            <h1>{% if object %}Editar artigo{% else %}Novo artigo{% endif %}</h1>
+            <p>Prepare seu conteúdo, organize os conceitos e publique quando estiver pronto.</p>
+        </header>
+
+        <form class="article-form-card surface-card" action="" method="post" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="ai_evidence" id="ai-evidence-input">
+            {{ form.non_field_errors }}
+
+            <div class="article-fields">
+                <p>
+                    <label for="{{ form.title.id_for_label }}">Título</label>
+                    {{ form.title }}
+                    {{ form.title.errors }}
+                </p>
+                <p>
+                    <label for="{{ form.sutian.id_for_label }}">Subtítulo</label>
+                    {{ form.sutian }}
+                    {{ form.sutian.errors }}
+                </p>
+                <p>
+                    <label for="{{ form.text.id_for_label }}">Texto do artigo</label>
+                    {{ form.text }}
+                    {{ form.text.errors }}
+                </p>
+                <p>
+                    <label for="{{ form.editoria.id_for_label }}">Editorias</label>
+                    {{ form.editoria }}
+                    {{ form.editoria.errors }}
+                </p>
+                <p>
+                    <label for="{{ form.creators.id_for_label }}">Autores</label>
+                    {{ form.creators }}
+                    {{ form.creators.errors }}
+                </p>
+            </div>
+
+            <section class="form-section" aria-labelledby="matching-heading">
+                <h2 id="matching-heading">String Matching</h2>
+                <p class="section-description">Pré-visualize os conceitos identificados pelo texto e suas relações hierárquicas antes de anotá-los.</p>
+                <button type="button" id="btn-string-matching" class="button button-secondary">
+                    Executar String Matching
+                </button>
+                <span id="matching-loading" role="status" aria-live="polite" style="display:none; margin-left: 10px;">
+                    Procurando conceitos…
+                </span>
+                <div id="matching-results" aria-live="polite"></div>
+            </section>
+
+            <section class="form-section" aria-labelledby="assistant-heading">
+                <h2 id="assistant-heading">Assistente de escrita</h2>
+                <p class="section-description">Receba sugestões de título, subtítulo e conceitos com base no texto do artigo.</p>
+                <button type="button" id="btn-ia-assistant" class="button button-teal">
+                    <span aria-hidden="true">✦</span> Assistente IA
+                </button>
+                <span id="ia-loading" role="status" aria-live="polite" style="display:none; margin-left: 10px;">
+                    Analisando seu texto…
+                </span>
+                <div id="ia-results" aria-live="polite"></div>
+            </section>
+
+            <div class="form-actions">
+                <button class="button button-secondary" type="submit" name="annotate">Anotar conceitos</button>
+                <button class="button button-secondary button-push-right" type="submit" id="id_save_btn">Salvar rascunho</button>
+                <button class="button" type="submit" name="publish" id="id_publish_btn">Publicar artigo</button>
+            </div>
+
+            <section class="form-section" aria-labelledby="concepts-heading">
+                <h2 id="concepts-heading">Conceitos presentes no texto</h2>
+                <p class="section-description">
+                    Selecione os conceitos que devem permanecer associados ao artigo.
+                    <strong>{{ related_concepts|length }} conceito{{ related_concepts|length|pluralize }} associado{{ related_concepts|length|pluralize }}</strong>.
+                </p>
+                {{ form.concept_to_add.errors }}
+                <div class="concept-add-row">
+                    <div class="concept-field">
+                        <label class="field-label" for="{{ form.concept_to_add.id_for_label }}">Adicionar conceito da ontologia</label>
+                        {{ form.concept_to_add }}
+                    </div>
+                    <button class="button button-secondary" type="submit" name="add_concept" id="id_add_concept_btn">Adicionar conceito</button>
+                </div>
+                {% if related_concepts %}
+                    <div class="concept-selection-actions">
+                        <button class="button button-secondary" type="button" id="toggle-all-concepts" aria-controls="concept-list">
+                            Desmarcar todos
+                        </button>
+                    </div>
+                {% endif %}
+                <ul class="concept-list" id="concept-list">
+                    {% for recurso in related_concepts %}
+                        <li class="concept-item">
+                            <input type="checkbox" name="concepts" value="{{ recurso.pk }}" id="concept-{{ recurso.pk }}" checked>
+                            <label for="concept-{{ recurso.pk }}">
+                                <a href="{{ recurso.uri|uri_cleaned_url_zika_onto }}">{{ recurso.uri|uri_cleaned_url_zika_onto }}</a>
+                                <strong>{{ recurso.valor }}</strong>
+                            </label>
+                        </li>
+                    {% empty %}
+                        <li class="empty-note">Nenhuma anotação associada até agora.</li>
+                    {% endfor %}
+                </ul>
+            </section>
+
+            {% if related_articles %}
+                <section class="form-section" aria-labelledby="related-heading">
+                    <h2 id="related-heading">Artigos relacionados</h2>
+                    <p class="section-description">Publicações relacionadas pela ontologia. A contagem indica os conceitos idênticos em comum com este artigo.</p>
+                    <ul class="related-list">
+                        {% for article in related_articles %}
+                            <li>
+                                <a href="{{ article.get_last_publish_url }}">{{ article.title }}</a>
+                                <p>{{ article.sutian }}</p>
+                                <p class="related-concept-count">
+                                    <strong>{{ article.shared_concept_count }}</strong>
+                                    conceito{{ article.shared_concept_count|pluralize }} em comum com este artigo
+                                </p>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
+        </form>
+    </main>
+    <footer class="site-footer">Newsroom CMS · Universidade de Brasília</footer>
+
+<script>
+(() => {
+    const articleForm = document.querySelector(".article-form-card");
+    const textField = document.getElementById("id_text");
+    const aiEvidenceInput = document.getElementById("ai-evidence-input");
+    const getArticleText = () =>
+        window.CKEDITOR?.instances?.[textField?.id]
+            ? window.CKEDITOR.instances[textField.id].getData()
+            : textField?.value || "";
+    const csrfToken = articleForm.querySelector(
+        'input[name="csrfmiddlewaretoken"]'
+    )?.value;
+    let currentAiEvidenceBatch = null;
+    const conceptsList = document.getElementById("concept-list");
+    const toggleAllConceptsButton = document.getElementById("toggle-all-concepts");
+
+    if (conceptsList && toggleAllConceptsButton) {
+        const getConceptCheckboxes = () =>
+            Array.from(conceptsList.querySelectorAll('input[name="concepts"]'));
+        const updateToggleAllConceptsButton = () => {
+            const checkboxes = getConceptCheckboxes();
+            const allChecked =
+                checkboxes.length > 0 && checkboxes.every((checkbox) => checkbox.checked);
+            toggleAllConceptsButton.textContent = allChecked
+                ? "Desmarcar todos"
+                : "Selecionar todos";
+        };
+
+        toggleAllConceptsButton.addEventListener("click", () => {
+            const checkboxes = getConceptCheckboxes();
+            const shouldCheck = !checkboxes.every((checkbox) => checkbox.checked);
+            const conceptIds = new Set(checkboxes.map((checkbox) => checkbox.value));
+
+            checkboxes.forEach((checkbox) => {
+                checkbox.checked = shouldCheck;
+            });
+            articleForm
+                .querySelectorAll('input[name="ai_concepts"]')
+                .forEach((checkbox) => {
+                    if (conceptIds.has(checkbox.value)) {
+                        checkbox.checked = shouldCheck;
+                    }
+                });
+            updateToggleAllConceptsButton();
+        });
+
+        conceptsList.addEventListener("change", (event) => {
+            if (event.target?.name === "concepts") {
+                updateToggleAllConceptsButton();
+            }
+        });
+        updateToggleAllConceptsButton();
+    }
+
+    articleForm.addEventListener("submit", () => {
+        const evidenceRows = currentAiEvidenceBatch?.evidencias || [];
+        if (evidenceRows.length === 0) {
+            aiEvidenceInput.value = "";
+            return;
+        }
+
+        const selectedConceptIds = new Set(
+            Array.from(
+                articleForm.querySelectorAll('input[name="ai_concepts"]:checked')
+            ).map((checkbox) => checkbox.value)
+        );
+        aiEvidenceInput.value = JSON.stringify({
+            analysis_id: currentAiEvidenceBatch.analysis_id,
+            evidencias: evidenceRows.map((evidence) => ({
+                conceito: evidence.conceito,
+                trecho: evidence.trecho,
+                justificativa: evidence.justificativa,
+                resource_id: evidence.resource_id,
+                aceito:
+                    evidence.resource_id === null
+                        ? null
+                        : selectedConceptIds.has(String(evidence.resource_id)),
+            })),
+        });
+    });
+
+    const matchingButton = document.getElementById("btn-string-matching");
+    const matchingLoading = document.getElementById("matching-loading");
+    const matchingResults = document.getElementById("matching-results");
+
+    matchingButton.addEventListener("click", async () => {
+        const articleText = getArticleText();
+        matchingResults.replaceChildren();
+        if (!articleText.trim()) {
+            matchingResults.textContent = "Digite o texto do artigo antes de executar o String Matching.";
+            return;
+        }
+        if (!csrfToken) {
+            matchingResults.textContent = "Não foi possível obter o token de segurança do formulário.";
+            return;
+        }
+
+        matchingButton.disabled = true;
+        matchingLoading.style.display = "inline-flex";
+        try {
+            const response = await fetch("{% url 'string-matching' %}", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify({ text: articleText }),
+            });
+            let data;
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error("O servidor retornou uma resposta inesperada. Tente novamente.");
+            }
+            if (!response.ok) {
+                throw new Error(data.error || "Não foi possível executar o String Matching.");
+            }
+
+            const concepts = Array.isArray(data.conceitos_encontrados)
+                ? data.conceitos_encontrados
+                : [];
+            const heading = document.createElement("h3");
+            heading.textContent = concepts.length === 1
+                ? "O String Matching identificou 1 conceito para anotação:"
+                : `O String Matching identificou ${concepts.length} conceitos para anotação:`;
+            matchingResults.appendChild(heading);
+
+            const conceptsList = document.createElement("ul");
+            if (concepts.length === 0) {
+                const emptyItem = document.createElement("li");
+                emptyItem.textContent = "Nenhum conceito correspondente encontrado.";
+                conceptsList.appendChild(emptyItem);
+            }
+            for (const concept of concepts) {
+                const item = document.createElement("li");
+                item.textContent = `${concept.nome} (String Matching)`;
+                conceptsList.appendChild(item);
+            }
+            matchingResults.appendChild(conceptsList);
+        } catch (error) {
+            matchingResults.textContent =
+                error.message || "Não foi possível executar o String Matching.";
+        } finally {
+            matchingLoading.style.display = "none";
+            matchingButton.disabled = false;
+        }
+    });
+
+    const button = document.getElementById("btn-ia-assistant");
+    const loading = document.getElementById("ia-loading");
+    const results = document.getElementById("ia-results");
+
+    button.addEventListener("click", async () => {
+        const articleText = getArticleText();
+
+        results.replaceChildren();
+        currentAiEvidenceBatch = null;
+        aiEvidenceInput.value = "";
+        if (!articleText.trim()) {
+            results.textContent = "Digite o texto do artigo antes de solicitar a análise.";
+            return;
+        }
+        if (!csrfToken) {
+            results.textContent = "Não foi possível obter o token de segurança do formulário.";
+            return;
+        }
+
+        button.disabled = true;
+        loading.style.display = "inline-flex";
+        const requestController = new AbortController();
+        const timeoutId = window.setTimeout(() => requestController.abort(), 90000);
+        try {
+            const response = await fetch("{% url 'ai-assistant' %}", {
+                method: "POST",
+                credentials: "same-origin",
+                signal: requestController.signal,
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify({ text: articleText }),
+            });
+            let data;
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error("O servidor retornou uma resposta inesperada. Tente novamente.");
+            }
+            if (!response.ok) {
+                throw new Error(
+                    data.error || "O assistente não conseguiu concluir a análise. Tente novamente."
+                );
+            }
+
+            const titleField = document.getElementById("id_title");
+            const sutianField = document.getElementById("id_sutian");
+            if (titleField && typeof data.titulo_sugerido === "string") {
+                titleField.value = data.titulo_sugerido;
+            }
+            if (sutianField && typeof data.sutian_sugerido === "string") {
+                sutianField.value = data.sutian_sugerido;
+            }
+
+            const concepts = Array.isArray(data.conceitos_encontrados)
+                ? data.conceitos_encontrados
+                : [];
+            const normalizeConceptName = (name) =>
+                name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+            const availableConcepts = new Map(
+                (Array.isArray(data.conceitos_associaveis)
+                    ? data.conceitos_associaveis
+                    : []
+                ).map((concept) => [normalizeConceptName(concept.nome), concept])
+            );
+            const evidenceRows = Array.isArray(data.evidencias_conceitos)
+                ? data.evidencias_conceitos
+                : [];
+            currentAiEvidenceBatch = {
+                analysis_id: data.analysis_id,
+                evidencias: evidenceRows,
+            };
+            const evidenceByConcept = new Map();
+            for (const evidence of evidenceRows) {
+                const key = normalizeConceptName(evidence.conceito);
+                evidenceByConcept.set(
+                    key,
+                    [...(evidenceByConcept.get(key) || []), evidence]
+                );
+            }
+            const collator = new Intl.Collator("pt-BR", { sensitivity: "base" });
+            const conceptsInAlphabeticalOrder = [...concepts].sort((left, right) => {
+                const leftName = availableConcepts.get(
+                    normalizeConceptName(left)
+                )?.nome || left;
+                const rightName = availableConcepts.get(
+                    normalizeConceptName(right)
+                )?.nome || right;
+                return collator.compare(leftName, rightName);
+            });
+            const heading = document.createElement("h2");
+            heading.textContent = concepts.length === 1
+                ? "A IA encontrou 1 conceito:"
+                : `A IA encontrou ${concepts.length} conceitos:`;
+            results.appendChild(heading);
+            const comparison = data.comparacao_string_matching;
+            const sharedConceptIds = new Set(
+                Array.isArray(data.conceitos_em_comum_ids)
+                    ? data.conceitos_em_comum_ids
+                    : []
+            );
+            if (
+                Number.isInteger(comparison?.em_comum)
+                && Number.isInteger(comparison?.somente_ia)
+            ) {
+                const summary = document.createElement("div");
+                summary.className = "ai-comparison-summary";
+                summary.setAttribute("role", "status");
+                const summaryHeading = document.createElement("strong");
+                summaryHeading.textContent = "Comparação com String Matching";
+                const summaryText = document.createElement("p");
+                summaryText.textContent =
+                    `Em comum: ${comparison.em_comum} · Encontrados apenas pela IA: ${comparison.somente_ia}`;
+                summary.appendChild(summaryHeading);
+                summary.appendChild(summaryText);
+                results.appendChild(summary);
+            }
+            const conceptsList = document.createElement("ul");
+            if (concepts.length === 0) {
+                const emptyItem = document.createElement("li");
+                emptyItem.textContent = "Nenhum conceito recomendado.";
+                conceptsList.appendChild(emptyItem);
+            }
+            const includedConceptIds = new Set();
+            for (const concept of conceptsInAlphabeticalOrder) {
+                const item = document.createElement("li");
+                const justification = data.justificativas?.[concept];
+                const conceptResource = availableConcepts.get(
+                    normalizeConceptName(concept)
+                );
+                const conceptEvidence =
+                    evidenceByConcept.get(normalizeConceptName(concept)) || [];
+                const isSharedConcept =
+                    conceptResource && sharedConceptIds.has(conceptResource.id);
+                item.classList.add(
+                    isSharedConcept
+                        ? "ai-concept-overlap"
+                        : "ai-concept-only"
+                );
+                if (
+                    conceptResource
+                    && !includedConceptIds.has(conceptResource.id)
+                ) {
+                    const checkbox = document.createElement("input");
+                    checkbox.type = "checkbox";
+                    checkbox.name = "ai_concepts";
+                    checkbox.value = String(conceptResource.id);
+                    checkbox.id = `ai-concept-${conceptResource.id}`;
+                    checkbox.checked = true;
+                    const label = document.createElement("label");
+                    label.htmlFor = checkbox.id;
+                    label.textContent = typeof justification === "string"
+                        ? `${conceptResource.nome}: ${justification}`
+                        : `${conceptResource.nome} (sugestão da IA)`;
+                    item.appendChild(checkbox);
+                    item.appendChild(label);
+                    includedConceptIds.add(conceptResource.id);
+                } else {
+                    item.textContent = typeof justification === "string"
+                    ? `${concept}: ${justification}`
+                    : String(concept);
+                }
+                for (const evidence of conceptEvidence) {
+                    const mention = document.createElement("small");
+                    mention.className = "ai-concept-mention";
+                    if (evidence.trecho) {
+                        mention.textContent = evidence.trecho_verbatim
+                            ? `Trecho: “${evidence.trecho}”`
+                            : `Trecho não localizado literalmente: “${evidence.trecho}”`;
+                        if (!evidence.trecho_verbatim) {
+                            mention.classList.add("ai-concept-mention-unverified");
+                        }
+                    } else {
+                        mention.textContent = "Conceito inferido; sem trecho literal.";
+                    }
+                    item.appendChild(mention);
+                }
+                const sourceBadge = document.createElement("span");
+                sourceBadge.className = "ai-concept-origin";
+                sourceBadge.textContent = isSharedConcept
+                    ? "String Matching + IA"
+                    : "Somente IA";
+                item.appendChild(sourceBadge);
+                conceptsList.appendChild(item);
+            }
+            results.appendChild(conceptsList);
+
+            const unlinkedConcepts = Array.isArray(data.conceitos_nao_vinculados)
+                ? data.conceitos_nao_vinculados
+                : [];
+            if (unlinkedConcepts.length > 0) {
+                const warning = document.createElement("p");
+                warning.setAttribute("role", "status");
+                warning.textContent =
+                    `Estas sugestões não puderam ser vinculadas a conceitos da ontologia e não serão anotadas: ${unlinkedConcepts.join(", ")}.`;
+                results.appendChild(warning);
+            }
+        } catch (error) {
+            if (error.name === "AbortError") {
+                results.textContent =
+                    "A análise demorou mais do que o esperado. Tente novamente ou continue editando o artigo manualmente.";
+            } else {
+                const message = error.message || "Não foi possível concluir a análise.";
+                results.textContent =
+                    `${message} Seus campos não foram alterados; você pode tentar novamente ou continuar editando manualmente.`;
+            }
+        } finally {
+            window.clearTimeout(timeoutId);
+            loading.style.display = "none";
+            button.disabled = false;
+        }
+    });
+})();
+</script>
+</body>
+</html>

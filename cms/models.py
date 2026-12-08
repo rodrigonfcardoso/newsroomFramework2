@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 from django.urls import reverse
 from django.db import transaction
@@ -72,17 +74,33 @@ class Artigo(models.Model):
                 for resource_id in missing_ids
             )
 
-    def annotate(self, *args, **kwargs):
-        self.save(*args, **kwargs)
+    def get_matched_concept_ids(self):
         onto = load_ontology()
-        web_concepts = self.a.get_reifications(onto)
-        concepts_dict = self.a.uri_to_text(self.a.zika_ontology_uri_to_text,web_concepts)
-        reifications_to_annotate = [concepts_dict[' '.join(i)] for i in self.a.get_article_concepts(concepts_dict.keys(),self.text)]
+        concepts_by_label = {}
+        for concept in onto.all_classes:
+            label = self.a.zika_ontology_uri_to_text(concept)
+            concepts_by_label.setdefault(label, []).append(concept)
+
+        matched_concepts = [
+            concept
+            for concept in self.a.get_article_concepts(
+                concepts_by_label.keys(),
+                self.text,
+            )
+            for concept in concepts_by_label[" ".join(concept)]
+        ]
         concepts_to_annotate = set()
-        self.a.add_related_concepts(reifications_to_annotate,concepts_to_annotate)
+        self.a.add_related_concepts(matched_concepts, concepts_to_annotate)
+        return set(
+            Recurso.objects.filter(
+                uri__in=[str(concept) for concept in concepts_to_annotate]
+            ).values_list("pk", flat=True)
+        )
+
+    def annotate(self, *args, additional_concept_ids=None, **kwargs):
+        self.save(*args, **kwargs)
         self.update_annotations_in_db(
-            Recurso.objects.filter(uri__in=[str(concept) for concept in concepts_to_annotate])
-            .values_list("pk", flat=True)
+            self.get_matched_concept_ids() | set(additional_concept_ids or [])
         )
     
     @transaction.atomic
@@ -137,3 +155,32 @@ class Tripla(models.Model):
     artigo = models.ForeignKey(Artigo,on_delete=models.CASCADE)
     predicado = models.ForeignKey(Recurso,on_delete=models.CASCADE,related_name='predicado')
     objeto = models.ForeignKey(Recurso,on_delete=models.CASCADE,related_name='objeto')
+
+
+class AIConceptEvidence(models.Model):
+    article = models.ForeignKey(
+        Artigo,
+        on_delete=models.CASCADE,
+        related_name="ai_concept_evidence",
+    )
+    analysis_id = models.UUIDField(default=uuid.uuid4, db_index=True)
+    concept_label = models.CharField(max_length=255)
+    mention = models.TextField(blank=True)
+    mention_is_verbatim = models.BooleanField(null=True, blank=True)
+    resource = models.ForeignKey(
+        Recurso,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_concept_evidence",
+    )
+    suggested_uri = models.TextField(blank=True)
+    justification = models.TextField(blank=True)
+    accepted = models.BooleanField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "pk")
+
+    def __str__(self):
+        return f"{self.article_id}: {self.concept_label}"

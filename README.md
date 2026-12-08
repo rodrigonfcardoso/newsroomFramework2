@@ -1,34 +1,62 @@
 # newsroomFramework
 
-## Como setar o ambiente
+## Como baixar e executar
 
-### Dê um clone do projeto e instale as dependências
-* > git clone https://github.com/edisonik/newsroomFramework.git
-* > cd newsroomFramework
-* > sudo apt-get update
-* > xargs -a dependencies.txt sudo apt-get install
+### Baixe o projeto
+```bash
+git clone https://github.com/rodrigonfcardoso/newsroomFramework2.git
+cd newsroomFramework2
+```
 
-### Instale o pip
-  > sudo apt-get install python3-pip
+É necessário ter Git e Python instalados. Crie um ambiente virtual na pasta do
+projeto:
 
-### Configure o ambiente virtual
-  > python3 -m venv .venv
+No Windows PowerShell:
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
-### Ative o ambiente virtual
-  > source .venv/bin/activate
-  
-No Windows PowerShell, ative-o com:
-  > .\.venv\Scripts\Activate.ps1
+No Linux ou macOS:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-### Instale os requerimentos utilizando o pip
-  > python -m pip install -r python_requirements.txt
+Com o ambiente virtual ativado, instale as dependências:
+```bash
+python -m pip install -r python_requirements.txt
+```
 
 ### Crie o banco SQLite e carregue as ontologias
-  > python manage.py migrate
+```bash
+python manage.py migrate
+```
 
 O comando cria/atualiza `db.sqlite3` e carrega as ontologias locais nas tabelas
 do CMS. Para executar a aplicação localmente, nenhuma configuração adicional é
 necessária.
+
+### Configure o assistente de IA
+O assistente requer uma chave da API Gemini. Defina `GEMINI_API_KEY` no
+ambiente ou em um arquivo `.env` na raiz do projeto. O `.env` é ignorado pelo
+Git; nunca adicione a chave diretamente ao código ou a um commit.
+
+O modelo padrão é `gemini-3.5-flash-lite`; o assistente tenta também
+`gemini-3.1-flash-lite` e `gemini-3.8-flash` quando um modelo está ocupado ou
+indisponível. Configure `GEMINI_MODEL` para escolher o modelo principal.
+Configure `GEMINI_FALLBACK_MODELS` com uma lista separada por vírgulas para
+substituir os fallbacks, ou `GEMINI_FALLBACK_MODEL` para configurar apenas um.
+Se nenhum modelo responder, o assistente informa que está indisponível e
+permite continuar a edição manualmente.
+As sugestões que correspondem a conceitos da ontologia aparecem pré-selecionadas
+para revisão; ao anotar ou salvar, somente as opções selecionadas são associadas
+ao artigo. O botão "Anotar conceitos" combina essas opções com os conceitos
+encontrados automaticamente no texto. Ao salvar o formulário após uma análise,
+o CMS registra cada sugestão da IA, os trechos citados, o URI associado quando
+há correspondência e se o conceito foi mantido ou rejeitado. Sugestões sem URI
+também são registradas. Esses registros ficam disponíveis no Django Admin, em
+"AI concept evidences".
 
 ### Configuração de produção
 Defina `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY` com uma chave nova e secreta,
@@ -37,16 +65,21 @@ servidor/proxy. Só depois de confirmar HTTPS, habilite
 `DJANGO_SECURE_SSL_REDIRECT=true` e defina `DJANGO_SECURE_HSTS_SECONDS`.
 
 
-## Como executar o ambiente
+## Acesso ao sistema
 
-### Execute o servidor
-  > python manage.py runserver
-### Acesse o sistema pela seguinte url
-  > http://127.0.0.1:8000/menu/
-  
+Inicie o servidor local:
+```bash
+python manage.py runserver
+```
+
+Acesse http://127.0.0.1:8000/menu/.
+
 ### Para acessar o sistema administrador do Django:
-  * > Crie um usuário com o comando: python manage.py createsuperuser
-  * > python manage.py runserver
-  * > Acesse http://127.0.0.1:8000/admin/
+Crie um usuário administrador:
+```bash
+python manage.py createsuperuser
+```
+
+Depois, inicie o servidor e acesse http://127.0.0.1:8000/admin/.
 
 ## Para mais informações acesse a Wiki

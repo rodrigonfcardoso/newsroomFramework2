@@ -15,12 +15,14 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, re_path
+from django.views.generic import RedirectView
 
 from cms.views import *
 from kms.views import *
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('', RedirectView.as_view(pattern_name='menu', permanent=False), name='home'),
     path('kms/', kms),
     path('add/', ArticleCreateView.as_view(), name='article-add'),
     path('<int:pk>/edit/', ArticleUpdateView.as_view(), name='article-edit'),
@@ -30,4 +32,7 @@ urlpatterns = [
     re_path(r'^search/', ArticleSearchView.as_view(), name='article-search'),
     re_path(r'^list/', ArticleListView.as_view(), name='article-list'),
     re_path(r'^menu/', Menu, name='menu'),
+    # Rota chamada pelo formulário para solicitar sugestões ao assistente de IA.
+    path('ai-assistant/', ai_assistant_view, name='ai-assistant'),
+    path('string-matching/', string_matching_view, name='string-matching'),
 ]

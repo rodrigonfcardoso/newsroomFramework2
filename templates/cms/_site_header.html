@@ -1,0 +1,15 @@
+<header class="site-header">
+    <a class="brand" href="{% url 'menu' %}" aria-label="Newsroom CMS — início">
+        <span class="brand-mark" aria-hidden="true">N</span>
+        <span class="brand-copy">
+            <strong>Newsroom</strong>
+            <small>CMS editorial</small>
+        </span>
+    </a>
+    <nav class="site-nav" aria-label="Navegação principal">
+        <a href="{% url 'menu' %}">Início</a>
+        <a href="{% url 'article-list' %}">Artigos</a>
+        <a href="{% url 'article-search' %}">Publicados</a>
+        <a class="nav-cta" href="{% url 'article-add' %}">Novo artigo <span aria-hidden="true">+</span></a>
+    </nav>
+</header>

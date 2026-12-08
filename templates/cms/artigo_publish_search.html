@@ -1,30 +1,76 @@
 {% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
 <head>
-    <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
-    <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
-    <link rel="stylesheet" href="{% static 'css/article_form.css' %}">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>Artigos publicados | Newsroom CMS</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
 </head>
-<form action="" method="get" novalidate>
-    {% csrf_token %}
-    {{ form }}
-{% if search_error %}
-<p class="search-error">{{ search_error }}</p>
-{% endif %}
-<h1>Artigos</h1>
-<ul>
-<input class="searchfield" id="searchbox" name="t" type="text" value="{{ request.GET.t }}" placeholder="Títulos..."/>
-<input class="searchfield" id="searchbox" name="s" type="text" value="{{ request.GET.s }}" placeholder="Subtítulos..."/>
-<input class="searchfield" id="searchbox" name="c" type="text" value="{{ request.GET.c }}" placeholder="Conceitos..."/>
-<input class="searchfield" id="searchbox" name="e" type="text" value="{{ request.GET.e }}" placeholder="Editorias..."/>
-<input class="searchfield" id="searchbox" name="u" type="text" value="{{ request.GET.u }}" placeholder="URIs..."/>
-<input class="searchfield" id="searchbox" name="a" type="text" value="{{ request.GET.a }}" placeholder="Autores..."/>
-<input type="submit" value="Buscar" />
-{% for article in artigos %}
-    <li>
-        <a href={{ article.get_last_publish_url }}>{{ article.title }}</a> - {{ article.sutian }}
-    </li>
-{% empty %}
-    <li>Nenhum resultado retornado.</li>
-{% endfor %}
-</ul>
-</form>
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <header class="page-heading">
+            <span class="eyebrow">Acervo público</span>
+            <h1>Artigos publicados</h1>
+            <p>Encontre uma publicação por título, assunto, editoria, autor ou conceito.</p>
+        </header>
+
+        <form class="search-panel surface-card" action="{% url 'article-search' %}" method="get">
+            <div class="search-grid">
+                <div class="search-field">
+                    <label for="search-title">Título</label>
+                    <input class="search-input" id="search-title" name="t" type="search" value="{{ request.GET.t }}" placeholder="Ex.: saúde pública">
+                </div>
+                <div class="search-field">
+                    <label for="search-subtitle">Subtítulo</label>
+                    <input class="search-input" id="search-subtitle" name="s" type="search" value="{{ request.GET.s }}" placeholder="Palavras do subtítulo">
+                </div>
+                <div class="search-field">
+                    <label for="search-concept">Conceito</label>
+                    <input class="search-input" id="search-concept" name="c" type="search" value="{{ request.GET.c }}" placeholder="Assunto ou conceito">
+                </div>
+                <div class="search-field">
+                    <label for="search-editorial">Editoria</label>
+                    <input class="search-input" id="search-editorial" name="e" type="search" value="{{ request.GET.e }}" placeholder="Nome da editoria">
+                </div>
+                <div class="search-field">
+                    <label for="search-uri">URI do conceito</label>
+                    <input class="search-input" id="search-uri" name="u" type="search" value="{{ request.GET.u }}" placeholder="Endereço da ontologia">
+                </div>
+                <div class="search-field">
+                    <label for="search-author">Autor</label>
+                    <input class="search-input" id="search-author" name="a" type="search" value="{{ request.GET.a }}" placeholder="Nome do autor">
+                </div>
+            </div>
+            <div class="search-actions">
+                <button class="button" type="submit">Buscar artigos</button>
+                <a class="button button-secondary" href="{% url 'article-search' %}">Limpar filtros</a>
+            </div>
+        </form>
+
+        {% if search_error %}
+            <p class="search-error" role="alert">{{ search_error }}</p>
+        {% endif %}
+
+        <section class="content-section" aria-labelledby="results-heading">
+            <h2 id="results-heading">Resultados</h2>
+            <p class="section-description">
+                {% if artigos %}{{ artigos|length }} artigo{{ artigos|length|pluralize }} encontrado{{ artigos|length|pluralize }}{% else %}Nenhum artigo encontrado para esta busca.{% endif %}
+            </p>
+            <ul class="article-list">
+                {% for article in artigos %}
+                    <li class="article-list-item">
+                        <h2><a class="article-link" href="{{ article.get_last_publish_url }}">{{ article.title|default:"Artigo sem título" }}</a></h2>
+                        <p>{{ article.sutian|default:"Sem subtítulo" }}</p>
+                    </li>
+                {% empty %}
+                    <li class="empty-note">Tente ajustar os filtros ou limpar a busca para ver todas as publicações.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </main>
+    <footer class="site-footer">Newsroom CMS · Universidade de Brasília</footer>
+</body>
+</html>

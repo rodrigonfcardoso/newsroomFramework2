@@ -13,6 +13,9 @@ https://docs.djangoproject.com/en/1.11/ref/settings/
 import os
 
 from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv # Carrega variáveis de ambiente a partir do arquivo .env
+
+load_dotenv()
 
 PROJECT_ROOT = os.path.abspath(os.path.dirname(__file__))
 

@@ -1,13 +1,44 @@
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap.min.css">
-<link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.2.0/css/bootstrap-theme.min.css">
-<h1>Artigos</h1>
-<ul>
-{% for article in object_list %}
-    <li>
-        <a href={{ article.get_absolute_url }}>{{ article.title }}</a> - {{ article.sutian }}
-    </li>
-{% empty %}
-    <li>Nenhum resultado retornado.</li>
-{% endfor %}
-</ul>
-</form>
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>Artigos | Newsroom CMS</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
+</head>
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <header class="page-heading">
+            <span class="eyebrow">Biblioteca editorial</span>
+            <h1>Seus artigos</h1>
+            <p>Consulte seus rascunhos e continue trabalhando nas suas histórias.</p>
+        </header>
+
+        <ul class="article-list">
+            {% for article in object_list %}
+                <li class="article-list-item">
+                    <div class="article-list-item-heading">
+                        <h2>
+                            <a class="article-link" href="{{ article.get_absolute_url }}">{{ article.title|default:"Artigo sem título" }}</a>
+                        </h2>
+                        {% if article.has_publication %}
+                            <span class="article-status article-status-published" aria-label="Status: publicado">Publicado</span>
+                        {% else %}
+                            <span class="article-status article-status-draft" aria-label="Status: rascunho">Rascunho</span>
+                        {% endif %}
+                    </div>
+                    <p>{{ article.sutian|default:"Sem subtítulo" }}</p>
+                </li>
+            {% empty %}
+                <li class="empty-note">
+                    Ainda não há artigos por aqui. <a href="{% url 'article-add' %}">Crie seu primeiro artigo.</a>
+                </li>
+            {% endfor %}
+        </ul>
+    </main>
+    <footer class="site-footer">Newsroom CMS · Universidade de Brasília</footer>
+</body>
+</html>

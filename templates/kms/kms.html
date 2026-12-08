@@ -1,13 +1,38 @@
+{% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <title>Knowledge Management System</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>Base de conhecimento | Newsroom CMS</title>
+    <link rel="stylesheet" href="{% static 'css/cms.css' %}">
 </head>
-<body>
-    <h1>Sistema de Gerenciamento de Conhecimento</h1>
-    {% for d in dados %}
-    <p> {{ d }} </p>
-    {% endfor %}
+<body class="cms-page">
+    {% include "cms/_site_header.html" %}
+    <main class="page-shell">
+        <header class="page-heading">
+            <span class="eyebrow">Web semântica</span>
+            <h1>Base de conhecimento</h1>
+            <p>Consulte as relações e os conceitos disponíveis na ontologia do projeto.</p>
+        </header>
+        <section aria-label="Relações da ontologia">
+            <ul class="knowledge-list">
+                {% for dado in dados %}
+                    <li class="knowledge-item">
+                        <span>Sujeito</span>
+                        <p>{{ dado.0 }}</p>
+                        <span>Relação</span>
+                        <p>{{ dado.1 }}</p>
+                        <span>Objeto</span>
+                        <p>{{ dado.2 }}</p>
+                    </li>
+                {% empty %}
+                    <li class="empty-note">Nenhum dado encontrado na ontologia.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </main>
+    <footer class="site-footer">Newsroom CMS · Universidade de Brasília</footer>
 </body>
 </html>

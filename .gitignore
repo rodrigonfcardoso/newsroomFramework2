@@ -1,2 +1,8 @@
 .venv/
+venv/
 virtualenv/
+.env
+__pycache__/
+*.py[cod]
+db.sqlite3
+astah_professional_license.xml
