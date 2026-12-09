@@ -17,6 +17,14 @@
             <p>Consulte seus rascunhos e continue trabalhando nas suas histórias.</p>
         </header>
 
+        <form method="get">
+            <label>
+                <input type="checkbox" name="drafts" value="1" {% if drafts_only %}checked{% endif %}>
+                Somente rascunhos
+            </label>
+            <button type="submit">Aplicar filtro</button>
+        </form>
+
         <ul class="article-list">
             {% for article in object_list %}
                 <li class="article-list-item">

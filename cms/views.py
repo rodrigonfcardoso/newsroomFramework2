@@ -384,9 +384,17 @@ class ArticleListView(ListView):
     template_name = 'cms/artigo_list.html'
     model = Artigo
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["drafts_only"] = self.request.GET.get("drafts") == "1"
+        return context
+
     def get_queryset(self):
         publications = Publicado.objects.filter(artigo_id=OuterRef("pk"))
-        return Artigo.objects.annotate(has_publication=Exists(publications))
+        articles = Artigo.objects.annotate(has_publication=Exists(publications))
+        if self.request.GET.get("drafts") == "1":
+            articles = articles.filter(has_publication=False)
+        return articles
 
 class ArticleSearchView(ListView):
 

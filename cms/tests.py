@@ -1188,6 +1188,28 @@ class RouteTests(TestCase):
             'class="article-status article-status-published" aria-label="Status: publicado">Publicado</span>',
         )
 
+    def test_article_list_can_filter_to_drafts_only(self):
+        draft = Artigo.objects.create(title="Draft only", text="Draft text")
+        published = Artigo.objects.create(title="Published only", text="Published text")
+        Publicado.objects.create(
+            artigo=published,
+            html="<p>Published article</p>",
+            rdf_annotation="",
+        )
+
+        response = self.client.get(reverse("article-list"), {"drafts": "1"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            list(response.context["object_list"].values_list("pk", flat=True)),
+            [draft.pk],
+        )
+        self.assertContains(response, "Somente rascunhos")
+        self.assertContains(
+            response,
+            'name="drafts" value="1" checked',
+        )
+
     def test_article_update_saves_selected_many_to_many_values(self):
         article = Artigo.objects.create(title="Before", text="Text")
         creator = Creator.objects.create(
