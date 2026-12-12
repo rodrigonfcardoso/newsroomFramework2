@@ -552,13 +552,16 @@ def ai_assistant_view(request):
 
     ontology = load_ontology()
     ontology_classes = list(ontology.all_classes)
-    ontology_leaves = Annotator.get_reifications(ontology)
     concepts_by_label = {}
     ontology_concept_uris = [str(concept) for concept in ontology_classes]
     ontology_nodes_by_uri = {
         str(concept): concept for concept in ontology_classes
     }
-    for concept in ontology_leaves:
+    ontology_labels_by_uri = {
+        uri: Annotator.zika_ontology_uri_to_text(concept)
+        for uri, concept in ontology_nodes_by_uri.items()
+    }
+    for concept in ontology_classes:
         label = Annotator.zika_ontology_uri_to_text(concept)
         uri = str(concept)
         matches = concepts_by_label.setdefault(
@@ -567,6 +570,20 @@ def ai_assistant_view(request):
         )
         if (label, uri) not in matches:
             matches.append((label, uri))
+
+    hierarquia_ontologia = [
+        {
+            "conceito": ontology_labels_by_uri[str(concept)],
+            "pais_diretos": sorted(
+                {
+                    ontology_labels_by_uri[str(parent)]
+                    for parent in concept.parents()
+                    if str(parent) in ontology_labels_by_uri
+                }
+            ),
+        }
+        for concept in ontology_classes
+    ]
 
     resources_by_uri = {}
     for resource in Recurso.objects.filter(uri__in=ontology_concept_uris):
@@ -577,7 +594,11 @@ def ai_assistant_view(request):
 
     try:
         resultado = dict(
-            analisar_artigo_com_ia(texto_artigo, conceitos_ontologia)
+            analisar_artigo_com_ia(
+                texto_artigo,
+                conceitos_ontologia,
+                hierarquia_ontologia,
+            )
         )
     except GeminiUnavailableError:
         logger.exception("Gemini assistant request failed for all configured models.")

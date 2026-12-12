@@ -83,7 +83,11 @@ def _validate_response(response_text):
     return result
 
 
-def analisar_artigo_com_ia(texto_artigo, conceitos_ontologia):
+def analisar_artigo_com_ia(
+    texto_artigo,
+    conceitos_ontologia,
+    hierarquia_ontologia=None,
+):
     """
     Pede ao Gemini sugestões editoriais e conceitos relacionados ao artigo.
 
@@ -109,13 +113,17 @@ def analisar_artigo_com_ia(texto_artigo, conceitos_ontologia):
     CONCEITOS DISPONÍVEIS NA ONTOLOGIA:
     {json.dumps(conceitos_ontologia, ensure_ascii=False)}
 
+    RELAÇÕES DIRETAS DE PARENTESCO ENTRE CONCEITOS:
+    {json.dumps(hierarquia_ontologia or [], ensure_ascii=False)}
+
     TEXTO DO ARTIGO:
     {texto_artigo}
 
     TAREFAS:
     1. Sugira um Título atraente e um Sutian (subtítulo resumido).
     2. Identifique quais conceitos da lista acima estão presentes ou implícitos no texto.
-       Retorne o nome exatamente como aparece na lista; não invente sinônimos.
+       Considere também as relações de parentesco fornecidas. Retorne o nome
+       exatamente como aparece na lista; não invente sinônimos.
     3. Para cada conceito identificado, explique brevemente a justificativa.
     4. Para cada conceito, identifique todas as ocorrências relevantes no texto.
        Em "trecho", copie literalmente uma passagem contínua que preserve contexto suficiente

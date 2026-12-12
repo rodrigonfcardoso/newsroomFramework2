@@ -46,6 +46,9 @@ class AIAssistantServiceTests(SimpleTestCase):
                 {"conceito": "Saúde", "trecho": "saúde pública"}
             ],
         }
+        ontology_hierarchy = [
+            {"conceito": "Saúde", "pais_diretos": ["Medicina"]}
+        ]
         with (
             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True),
             patch("cms.ai_assistant.genai.Client") as client_class,
@@ -54,10 +57,18 @@ class AIAssistantServiceTests(SimpleTestCase):
                 SimpleNamespace(output_text=json.dumps(response_data))
             )
 
-            result = analisar_artigo_com_ia("Texto do artigo", ["Saúde"])
+            result = analisar_artigo_com_ia(
+                "Texto do artigo",
+                ["Saúde"],
+                ontology_hierarchy,
+            )
 
         self.assertEqual(result, response_data)
         client_class.return_value.interactions.create.assert_called_once()
+        self.assertIn(
+            json.dumps(ontology_hierarchy, ensure_ascii=False),
+            client_class.return_value.interactions.create.call_args.kwargs["input"],
+        )
         self.assertEqual(
             client_class.return_value.interactions.create.call_args.kwargs["model"],
             DEFAULT_GEMINI_MODEL,
@@ -265,6 +276,55 @@ class AnnotationTests(TestCase):
         self.assertIn(matched_concept.pk, annotated_ids)
         self.assertIn(self.first_concept.pk, annotated_ids)
 
+    def test_annotation_count_equals_text_matches_plus_ai_only_concepts(self):
+        leaves = Annotator.get_reifications(load_ontology())
+        text_matched_leaf = next(leaf for leaf in leaves if leaf.parents())
+        article_text = Annotator.zika_ontology_uri_to_text(text_matched_leaf)
+        string_matching_ids = Artigo(
+            text=article_text
+        ).get_matched_concept_ids()
+
+        text_matched_ai_concepts = {text_matched_leaf}
+        Annotator.add_related_concepts(
+            text_matched_leaf.parents(),
+            text_matched_ai_concepts,
+        )
+        ai_concept_ids = set(
+            Recurso.objects.filter(
+                uri__in=[str(concept) for concept in text_matched_ai_concepts]
+            ).values_list("pk", flat=True)
+        )
+
+        ai_only_concepts = None
+        for leaf in leaves:
+            candidate_concepts = {leaf}
+            Annotator.add_related_concepts(leaf.parents(), candidate_concepts)
+            candidate_ids = set(
+                Recurso.objects.filter(
+                    uri__in=[str(concept) for concept in candidate_concepts]
+                ).values_list("pk", flat=True)
+            )
+            if candidate_ids - string_matching_ids:
+                ai_only_concepts = candidate_ids
+                break
+
+        self.assertIsNotNone(ai_only_concepts)
+        ai_concept_ids.update(ai_only_concepts)
+        ai_only_ids = ai_concept_ids - string_matching_ids
+        expected_ids = string_matching_ids | ai_concept_ids
+        article = Artigo.objects.create(title="Article", text=article_text)
+
+        article.annotate(additional_concept_ids=ai_concept_ids)
+
+        annotated_ids = set(
+            Tripla.objects.filter(artigo=article).values_list("objeto_id", flat=True)
+        )
+        self.assertSetEqual(annotated_ids, expected_ids)
+        self.assertEqual(
+            len(annotated_ids),
+            len(string_matching_ids) + len(ai_only_ids),
+        )
+
     def test_publish_stores_rdf_without_temporary_files(self):
         article = Artigo.objects.create(title="Article", text="Text")
         article.creators.add(
@@ -387,25 +447,39 @@ class RouteTests(TestCase):
         )
         self.assertEqual(response_data["conceitos_em_comum_ids"], [])
         uuid.UUID(response_data["analysis_id"])
-        analyze.assert_called_once_with("Texto do artigo", [])
+        analyze.assert_called_once_with("Texto do artigo", [], [])
 
     def test_ai_assistant_resolves_only_known_ontology_concepts(self):
         ontology = load_ontology()
-        leaf = next(
+        concept = next(
             concept
-            for concept in Annotator.get_reifications(ontology)
-            if concept.parents()
+            for concept in ontology.all_classes
+            if concept.parents() and concept.children()
         )
-        concept_name = Annotator.zika_ontology_uri_to_text(leaf)
-        resource = Recurso.objects.get(uri=str(leaf))
+        concept_name = Annotator.zika_ontology_uri_to_text(concept)
+        resource = Recurso.objects.get(uri=str(concept))
         parents = set()
-        Annotator.add_related_concepts(leaf.parents(), parents)
+        Annotator.add_related_concepts(concept.parents(), parents)
         expected_parent_resources = {
             Recurso.objects.get(uri=str(parent)).pk
             for parent in parents
             if Recurso.objects.filter(uri=str(parent)).count() == 1
         }
         expected_assistant_ids = expected_parent_resources | {resource.pk}
+        ontology_classes = list(ontology.all_classes)
+        ontology_labels_by_uri = {
+            str(entity): Annotator.zika_ontology_uri_to_text(entity)
+            for entity in ontology_classes
+        }
+        expected_hierarchy_edges = {
+            (
+                ontology_labels_by_uri[str(entity)],
+                ontology_labels_by_uri[str(parent)],
+            )
+            for entity in ontology_classes
+            for parent in entity.parents()
+            if str(parent) in ontology_labels_by_uri
+        }
         result = {
             "titulo_sugerido": "Título",
             "sutian_sugerido": "Subtítulo",
@@ -418,12 +492,14 @@ class RouteTests(TestCase):
         }
         with (
             patch("cms.views.load_ontology", return_value=ontology),
-            patch("cms.views.Annotator.get_reifications", return_value=[leaf]),
             patch(
                 "cms.views.Artigo.get_matched_concept_ids",
                 return_value=expected_parent_resources,
             ),
-            patch("cms.views.analisar_artigo_com_ia", return_value=result),
+            patch(
+                "cms.views.analisar_artigo_com_ia",
+                return_value=result,
+            ) as analyze,
         ):
             response = self.client.post(
                 reverse("ai-assistant"),
@@ -433,6 +509,20 @@ class RouteTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         response_data = response.json()
+        analysis_args = analyze.call_args.args
+        self.assertEqual(analysis_args[0], "Texto do artigo")
+        self.assertSetEqual(
+            set(analysis_args[1]),
+            set(ontology_labels_by_uri.values()),
+        )
+        self.assertSetEqual(
+            {
+                (concept["conceito"], parent)
+                for concept in analysis_args[2]
+                for parent in concept["pais_diretos"]
+            },
+            expected_hierarchy_edges,
+        )
         associated_ids = {
             concept["id"] for concept in response_data["conceitos_associaveis"]
         }
