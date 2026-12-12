@@ -434,6 +434,19 @@ input.button:hover {
     max-width: 100%;
 }
 
+.article-text-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.article-text-counts strong {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+
 .article-form-card .django-ckeditor-widget {
     width: 100% !important;
 }

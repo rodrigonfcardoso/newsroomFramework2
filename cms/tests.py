@@ -226,6 +226,20 @@ class AnnotationTests(TestCase):
 
         self.assertEqual(concepts, [["Zika", "vírus"], ["febre", "alta"]])
 
+    def test_article_matching_handles_hyphenated_ontology_labels(self):
+        concept = next(
+            concept
+            for concept in load_ontology().all_classes
+            if Annotator.zika_ontology_uri_to_text(concept) == "RT-PCR"
+        )
+        resource = Recurso.objects.get(uri=str(concept))
+
+        for text in ("RT-PCR", "RT PCR"):
+            with self.subTest(text=text):
+                matched_ids = Artigo(text=text).get_matched_concept_ids()
+
+                self.assertIn(resource.pk, matched_ids)
+
     def test_article_annotation_loads_ontology_from_project_path(self):
         leaf = Annotator.get_reifications(load_ontology())[0]
         concept_name = Annotator.zika_ontology_uri_to_text(leaf)
@@ -314,6 +328,17 @@ class RouteTests(TestCase):
 
         self.assertRedirects(response, reverse("menu"))
 
+    def test_article_form_displays_text_character_and_word_counters(self):
+        response = self.client.get(reverse("article-add"))
+
+        self.assertContains(response, 'id="article-character-count"')
+        self.assertContains(response, 'id="article-word-count"')
+        self.assertContains(
+            response,
+            "caracteres (sem espaços e quebras de linha)",
+        )
+        self.assertNotContains(response, "caracteres (com espaços)")
+
     def test_menu_displays_registered_editorial_categories(self):
         health = Editoria.objects.create(topico="Saúde")
         science = Editoria.objects.create(topico="Ciência")
@@ -353,6 +378,7 @@ class RouteTests(TestCase):
         response_data = response.json()
         self.assertEqual(response_data["conceitos_encontrados"], [])
         self.assertEqual(response_data["conceitos_associaveis"], [])
+        self.assertEqual(response_data["conceitos_hierarquicos"], [])
         self.assertEqual(response_data["conceitos_nao_vinculados"], [])
         self.assertEqual(response_data["evidencias_conceitos"], [])
         self.assertEqual(
@@ -364,9 +390,22 @@ class RouteTests(TestCase):
         analyze.assert_called_once_with("Texto do artigo", [])
 
     def test_ai_assistant_resolves_only_known_ontology_concepts(self):
-        leaf = Annotator.get_reifications(load_ontology())[0]
+        ontology = load_ontology()
+        leaf = next(
+            concept
+            for concept in Annotator.get_reifications(ontology)
+            if concept.parents()
+        )
         concept_name = Annotator.zika_ontology_uri_to_text(leaf)
         resource = Recurso.objects.get(uri=str(leaf))
+        parents = set()
+        Annotator.add_related_concepts(leaf.parents(), parents)
+        expected_parent_resources = {
+            Recurso.objects.get(uri=str(parent)).pk
+            for parent in parents
+            if Recurso.objects.filter(uri=str(parent)).count() == 1
+        }
+        expected_assistant_ids = expected_parent_resources | {resource.pk}
         result = {
             "titulo_sugerido": "Título",
             "sutian_sugerido": "Subtítulo",
@@ -378,11 +417,11 @@ class RouteTests(TestCase):
             ],
         }
         with (
-            patch("cms.views.load_ontology"),
+            patch("cms.views.load_ontology", return_value=ontology),
             patch("cms.views.Annotator.get_reifications", return_value=[leaf]),
             patch(
                 "cms.views.Artigo.get_matched_concept_ids",
-                return_value={resource.pk},
+                return_value=expected_parent_resources,
             ),
             patch("cms.views.analisar_artigo_com_ia", return_value=result),
         ):
@@ -393,24 +432,36 @@ class RouteTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
+        response_data = response.json()
+        associated_ids = {
+            concept["id"] for concept in response_data["conceitos_associaveis"]
+        }
+        self.assertSetEqual(associated_ids, expected_assistant_ids)
         self.assertEqual(
-            response.json()["conceitos_associaveis"],
-            [{"id": resource.pk, "nome": concept_name}],
+            {
+                concept["conceito"]
+                for concept in response_data["conceitos_hierarquicos"]
+            },
+            {
+                Annotator.zika_ontology_uri_to_text(parent)
+                for parent in parents
+                if Recurso.objects.filter(uri=str(parent)).count() == 1
+            },
         )
         self.assertEqual(
-            response.json()["conceitos_nao_vinculados"],
+            response_data["conceitos_nao_vinculados"],
             ["Conceito inexistente"],
         )
         self.assertEqual(
-            response.json()["comparacao_string_matching"],
-            {"em_comum": 1, "somente_ia": 1},
+            response_data["comparacao_string_matching"],
+            {"em_comum": len(expected_parent_resources), "somente_ia": 1},
         )
         self.assertEqual(
-            response.json()["conceitos_em_comum_ids"],
-            [resource.pk],
+            response_data["conceitos_em_comum_ids"],
+            sorted(expected_parent_resources),
         )
         self.assertEqual(
-            response.json()["evidencias_conceitos"],
+            response_data["evidencias_conceitos"],
             [
                 {
                     "conceito": concept_name,
@@ -920,6 +971,55 @@ class RouteTests(TestCase):
         article = Artigo.objects.get(title="New published article")
         self.assertRedirects(response, reverse("article-search"))
         self.assertEqual(Publicado.objects.filter(artigo=article).count(), 1)
+
+    def test_article_create_publication_displays_related_articles(self):
+        related_article = Artigo.objects.create(
+            title="Related published article",
+            text="Related article text",
+        )
+        concept = Recurso.objects.get(
+            uri=str(Annotator.get_reifications(load_ontology())[0])
+        )
+        self.attach_concept(related_article, concept)
+        related_publication = Publicado.objects.create(
+            artigo=related_article,
+            html="",
+            rdf_annotation="",
+        )
+        editorial = Editoria.objects.create(topico="Health")
+        creator = Creator.objects.create(
+            name="Reporter",
+            email="https://example.test/reporter",
+        )
+
+        response = self.client.post(
+            reverse("article-add"),
+            {
+                "title": "New published article",
+                "sutian": "",
+                "text": "Article text",
+                "editoria": [editorial.pk],
+                "creators": [creator.pk],
+                "concept_to_add": "",
+                "concepts": [concept.pk],
+                "ai_concepts": [],
+                "publish": "",
+            },
+        )
+
+        article = Artigo.objects.get(title="New published article")
+        publication = Publicado.objects.get(artigo=article)
+        published_response = self.client.get(
+            reverse("article-publish", args=[publication.pk])
+        )
+
+        self.assertRedirects(response, reverse("article-search"))
+        self.assertContains(published_response, "Continue lendo")
+        self.assertContains(published_response, related_article.title)
+        self.assertContains(
+            published_response,
+            related_publication.get_absolute_url(),
+        )
 
     def test_adding_concept_updates_edit_list_and_returns_to_section(self):
         article = Artigo.objects.create(title="Article", text="Article text")

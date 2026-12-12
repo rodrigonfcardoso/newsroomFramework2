@@ -51,12 +51,14 @@ Se nenhum modelo responder, o assistente informa que está indisponível e
 permite continuar a edição manualmente.
 As sugestões que correspondem a conceitos da ontologia aparecem pré-selecionadas
 para revisão; ao anotar ou salvar, somente as opções selecionadas são associadas
-ao artigo. O botão "Anotar conceitos" combina essas opções com os conceitos
-encontrados automaticamente no texto. Ao salvar o formulário após uma análise,
-o CMS registra cada sugestão da IA, os trechos citados, o URI associado quando
-há correspondência e se o conceito foi mantido ou rejeitado. Sugestões sem URI
-também são registradas. Esses registros ficam disponíveis no Django Admin, em
-"AI concept evidences".
+ao artigo. Quando uma sugestão da IA corresponde a um conceito da ontologia,
+seus conceitos-pai também são incluídos, seguindo a expansão hierárquica do
+String Matching. O botão "Anotar conceitos" combina essas opções com os
+conceitos encontrados automaticamente no texto. Ao salvar o formulário após
+uma análise, o CMS registra cada sugestão da IA, os trechos citados, o URI
+associado quando há correspondência e se o conceito foi mantido ou rejeitado.
+Sugestões sem URI também são registradas. Esses registros ficam disponíveis
+no Django Admin, em "AI concept evidences".
 
 ### Configuração de produção
 Defina `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY` com uma chave nova e secreta,

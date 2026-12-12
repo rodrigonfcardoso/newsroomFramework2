@@ -187,6 +187,49 @@ def _link_concepts_to_publication_rdf(html, concept_uris, rdf_url):
     return _ANCHOR_HREF.sub(replace_href, html)
 
 
+def _get_related_articles(article):
+    article_concepts = set(
+        Tripla.objects.filter(artigo=article)
+        .values_list("objeto__uri", flat=True)
+    )
+    if not article_concepts:
+        return []
+
+    articles = list(
+        Artigo.objects.filter(
+            pk__in=Publicado.objects.values_list("artigo_id", flat=True)
+        )
+        .exclude(pk=article.pk)
+        .distinct()
+    )
+    if not articles:
+        return []
+
+    article_ids = [candidate.pk for candidate in articles]
+    concepts_by_article = {article_id: set() for article_id in article_ids}
+    for article_id, uri in Tripla.objects.filter(
+        artigo_id__in=article_ids
+    ).values_list("artigo_id", "objeto__uri"):
+        concepts_by_article[article_id].add(uri)
+
+    ontology = load_ontology()
+    ontology_nodes = {str(entity): entity for entity in ontology.all_classes}
+    ranked_articles = []
+    for candidate in articles:
+        candidate_concepts = concepts_by_article[candidate.pk]
+        candidate.shared_concept_count = len(
+            article_concepts & candidate_concepts
+        )
+        relatedness_score = Annotator.get_number_of_brothers(
+            article_concepts,
+            candidate_concepts,
+            ontology_nodes,
+        )
+        ranked_articles.append((relatedness_score, candidate))
+    ranked_articles.sort(key=lambda item: (-item[0], item[1].pk))
+    return [candidate for _, candidate in ranked_articles]
+
+
 class ArticleCreateView(CreateView):
     model = Artigo
     form_class = ArticleForm
@@ -223,7 +266,7 @@ class ArticleCreateView(CreateView):
                 template_name="cms/published.html",
                 context={
                     "object": self.object,
-                    "related_articles": [],
+                    "related_articles": _get_related_articles(self.object)[:5],
                     "related_concepts": Recurso.objects.filter(
                         pk__in=Tripla.objects.filter(
                             artigo=self.object
@@ -261,47 +304,7 @@ class ArticleUpdateView(UpdateView):
     template_name = 'cms/article_form.html'
 
     def get_related_articles(self):
-        article = self.object
-        article_concepts = set(
-            Tripla.objects.filter(artigo=article)
-            .values_list("objeto__uri", flat=True)
-        )
-        if not article_concepts:
-            return []
-
-        articles = list(
-            Artigo.objects.filter(
-                pk__in=Publicado.objects.values_list("artigo_id", flat=True)
-            )
-            .exclude(pk=article.pk)
-            .distinct()
-        )
-        if not articles:
-            return []
-
-        article_ids = [candidate.pk for candidate in articles]
-        concepts_by_article = {article_id: set() for article_id in article_ids}
-        for article_id, uri in Tripla.objects.filter(
-            artigo_id__in=article_ids
-        ).values_list("artigo_id", "objeto__uri"):
-            concepts_by_article[article_id].add(uri)
-
-        ontology = load_ontology()
-        ontology_nodes = {str(entity): entity for entity in ontology.all_classes}
-        ranked_articles = []
-        for candidate in articles:
-            candidate_concepts = concepts_by_article[candidate.pk]
-            candidate.shared_concept_count = len(
-                article_concepts & candidate_concepts
-            )
-            relatedness_score = Annotator.get_number_of_brothers(
-                article_concepts,
-                candidate_concepts,
-                ontology_nodes,
-            )
-            ranked_articles.append((relatedness_score, candidate))
-        ranked_articles.sort(key=lambda item: (-item[0], item[1].pk))
-        return [candidate for _, candidate in ranked_articles]
+        return _get_related_articles(self.object)
 
     def get_context_data(self, **kwargs):
 
@@ -547,13 +550,17 @@ def ai_assistant_view(request):
             status=400,
         )
 
-    ontology_leaves = Annotator.get_reifications(load_ontology())
+    ontology = load_ontology()
+    ontology_classes = list(ontology.all_classes)
+    ontology_leaves = Annotator.get_reifications(ontology)
     concepts_by_label = {}
-    ontology_concept_uris = []
+    ontology_concept_uris = [str(concept) for concept in ontology_classes]
+    ontology_nodes_by_uri = {
+        str(concept): concept for concept in ontology_classes
+    }
     for concept in ontology_leaves:
         label = Annotator.zika_ontology_uri_to_text(concept)
         uri = str(concept)
-        ontology_concept_uris.append(uri)
         matches = concepts_by_label.setdefault(
             _normalize_concept_label(label),
             [],
@@ -601,6 +608,7 @@ def ai_assistant_view(request):
     conceitos_nao_vinculados = []
     seen_resource_ids = set()
     resources_by_concept_label = {}
+    resolved_suggestions = []
     for suggestion in resultado["conceitos_encontrados"]:
         concept_key = _normalize_concept_label(suggestion)
         matches = concepts_by_label.get(
@@ -619,13 +627,50 @@ def ai_assistant_view(request):
 
         resource = resources[0]
         resources_by_concept_label[concept_key] = resource
+        resolved_suggestions.append((ontology_nodes_by_uri[uri], label))
         if resource.pk not in seen_resource_ids:
             conceitos_associaveis.append(
                 {"id": resource.pk, "nome": label}
             )
             seen_resource_ids.add(resource.pk)
 
+    parent_sources = {}
+    for concept, label in resolved_suggestions:
+        concept_and_parents = {concept}
+        Annotator.add_related_concepts(concept.parents(), concept_and_parents)
+        for parent in concept_and_parents - {concept}:
+            parent_sources.setdefault(str(parent), set()).add(label)
+
+    conceitos_hierarquicos = []
+    for uri in sorted(parent_sources):
+        source_labels = parent_sources[uri]
+        resources = resources_by_uri.get(uri, [])
+        if len(resources) != 1:
+            continue
+
+        resource = resources[0]
+        label = Annotator.zika_ontology_uri_to_text(
+            ontology_nodes_by_uri[uri]
+        )
+        concept_key = _normalize_concept_label(label)
+        if concept_key in resources_by_concept_label:
+            continue
+
+        resources_by_concept_label[concept_key] = resource
+        if resource.pk not in seen_resource_ids:
+            conceitos_associaveis.append(
+                {"id": resource.pk, "nome": label}
+            )
+            seen_resource_ids.add(resource.pk)
+        conceitos_hierarquicos.append(
+            {
+                "conceito": label,
+                "conceitos_filho": sorted(source_labels),
+            }
+        )
+
     resultado["conceitos_associaveis"] = conceitos_associaveis
+    resultado["conceitos_hierarquicos"] = conceitos_hierarquicos
     resultado["conceitos_nao_vinculados"] = list(dict.fromkeys(conceitos_nao_vinculados))
     occurrences_by_concept_label = {}
     for occurrence in resultado["ocorrencias_conceitos"]:
@@ -674,16 +719,9 @@ def ai_assistant_view(request):
     assistant_concept_ids = {
         concept["id"] for concept in conceitos_associaveis
     }
-    unresolved_concepts = {
-        _normalize_concept_label(concept)
-        for concept in resultado["conceitos_nao_vinculados"]
-    }
     resultado["comparacao_string_matching"] = {
         "em_comum": len(assistant_concept_ids & matched_concept_ids),
-        "somente_ia": (
-            len(assistant_concept_ids - matched_concept_ids)
-            + len(unresolved_concepts)
-        ),
+        "somente_ia": len(assistant_concept_ids - matched_concept_ids),
     }
     resultado["conceitos_em_comum_ids"] = sorted(
         assistant_concept_ids & matched_concept_ids

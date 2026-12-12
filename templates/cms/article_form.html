@@ -38,6 +38,10 @@
                     <label for="{{ form.text.id_for_label }}">Texto do artigo</label>
                     {{ form.text }}
                     {{ form.text.errors }}
+                    <div class="article-text-counts" aria-label="Contagem do texto do artigo">
+                        <span><strong id="article-character-count">0</strong> caracteres (sem espaços e quebras de linha)</span>
+                        <span><strong id="article-word-count">0</strong> palavras</span>
+                    </div>
                 </p>
                 <p>
                     <label for="{{ form.editoria.id_for_label }}">Editorias</label>
@@ -148,6 +152,47 @@
         window.CKEDITOR?.instances?.[textField?.id]
             ? window.CKEDITOR.instances[textField.id].getData()
             : textField?.value || "";
+    const characterCount = document.getElementById("article-character-count");
+    const wordCount = document.getElementById("article-word-count");
+    const updateArticleTextCounts = () => {
+        const htmlWithTextSeparators = getArticleText().replace(
+            /<br\s*\/?>|<\/(?:address|article|blockquote|div|h[1-6]|li|ol|p|pre|section|td|th|tr|ul)>/gi,
+            " "
+        );
+        const plainText = new DOMParser()
+            .parseFromString(htmlWithTextSeparators, "text/html")
+            .body.textContent || "";
+        const normalizedText = plainText
+            .replace(/\u00a0/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .normalize("NFC");
+        const words = normalizedText.match(
+            /[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu
+        ) || [];
+        const charactersWithoutWhitespace = normalizedText.replace(/\s/gu, "");
+
+        characterCount.textContent = String(Array.from(charactersWithoutWhitespace).length);
+        wordCount.textContent = String(words.length);
+    };
+    if (textField && characterCount && wordCount) {
+        textField.addEventListener("input", updateArticleTextCounts);
+
+        const connectEditor = (editor) => {
+            if (editor.name === textField.id) {
+                editor.on("change", updateArticleTextCounts);
+                updateArticleTextCounts();
+            }
+        };
+        const editor = window.CKEDITOR?.instances?.[textField.id];
+        if (editor) {
+            connectEditor(editor);
+        }
+        window.CKEDITOR?.on("instanceReady", (event) => {
+            connectEditor(event.editor);
+        });
+        updateArticleTextCounts();
+    }
     const csrfToken = articleForm.querySelector(
         'input[name="csrfmiddlewaretoken"]'
     )?.value;
@@ -343,11 +388,37 @@
                 sutianField.value = data.sutian_sugerido;
             }
 
-            const concepts = Array.isArray(data.conceitos_encontrados)
+            const rawSuggestedConcepts = Array.isArray(data.conceitos_encontrados)
                 ? data.conceitos_encontrados
                 : [];
             const normalizeConceptName = (name) =>
                 name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+            const suggestedConcepts = [];
+            const knownConceptNames = new Set();
+            for (const concept of rawSuggestedConcepts) {
+                const key = normalizeConceptName(concept);
+                if (!knownConceptNames.has(key)) {
+                    suggestedConcepts.push(concept);
+                    knownConceptNames.add(key);
+                }
+            }
+            const hierarchicalConcepts = Array.isArray(data.conceitos_hierarquicos)
+                ? data.conceitos_hierarquicos
+                : [];
+            const parentSourcesByConcept = new Map(
+                hierarchicalConcepts.map((concept) => [
+                    normalizeConceptName(concept.conceito),
+                    concept.conceitos_filho,
+                ])
+            );
+            const concepts = [...suggestedConcepts];
+            for (const concept of hierarchicalConcepts) {
+                const key = normalizeConceptName(concept.conceito);
+                if (!knownConceptNames.has(key)) {
+                    concepts.push(concept.conceito);
+                    knownConceptNames.add(key);
+                }
+            }
             const availableConcepts = new Map(
                 (Array.isArray(data.conceitos_associaveis)
                     ? data.conceitos_associaveis
@@ -380,9 +451,10 @@
                 return collator.compare(leftName, rightName);
             });
             const heading = document.createElement("h2");
-            heading.textContent = concepts.length === 1
-                ? "A IA encontrou 1 conceito:"
-                : `A IA encontrou ${concepts.length} conceitos:`;
+            const conceptCount = concepts.length;
+            heading.textContent = `A IA sugeriu ${conceptCount} ${
+                conceptCount === 1 ? "conceito" : "conceitos"
+            }`;
             results.appendChild(heading);
             const comparison = data.comparacao_string_matching;
             const sharedConceptIds = new Set(
@@ -421,6 +493,9 @@
                 );
                 const conceptEvidence =
                     evidenceByConcept.get(normalizeConceptName(concept)) || [];
+                const parentSources = parentSourcesByConcept.get(
+                    normalizeConceptName(concept)
+                );
                 const isSharedConcept =
                     conceptResource && sharedConceptIds.has(conceptResource.id);
                 item.classList.add(
@@ -440,9 +515,11 @@
                     checkbox.checked = true;
                     const label = document.createElement("label");
                     label.htmlFor = checkbox.id;
-                    label.textContent = typeof justification === "string"
-                        ? `${conceptResource.nome}: ${justification}`
-                        : `${conceptResource.nome} (sugestão da IA)`;
+                    label.textContent = parentSources
+                        ? `${conceptResource.nome} (conceito-pai de ${parentSources.join(", ")})`
+                        : typeof justification === "string"
+                            ? `${conceptResource.nome}: ${justification}`
+                            : `${conceptResource.nome} (sugestão da IA)`;
                     item.appendChild(checkbox);
                     item.appendChild(label);
                     includedConceptIds.add(conceptResource.id);

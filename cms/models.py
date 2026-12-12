@@ -79,15 +79,23 @@ class Artigo(models.Model):
         concepts_by_label = {}
         for concept in onto.all_classes:
             label = self.a.zika_ontology_uri_to_text(concept)
-            concepts_by_label.setdefault(label, []).append(concept)
+            label_tokens = tuple(
+                token.casefold()
+                for sentence in self.a.get_text_sentences(label)
+                for token in sentence
+            )
+            if label_tokens:
+                concepts_by_label.setdefault(label_tokens, []).append(concept)
 
         matched_concepts = [
             concept
-            for concept in self.a.get_article_concepts(
-                concepts_by_label.keys(),
+            for matched_tokens in self.a.get_article_concepts(
+                [" ".join(tokens) for tokens in concepts_by_label],
                 self.text,
             )
-            for concept in concepts_by_label[" ".join(concept)]
+            for concept in concepts_by_label[
+                tuple(token.casefold() for token in matched_tokens)
+            ]
         ]
         concepts_to_annotate = set()
         self.a.add_related_concepts(matched_concepts, concepts_to_annotate)
